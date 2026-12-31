@@ -1,5 +1,7 @@
 import sys
 import ast
+import shutil
+import subprocess
 from pathlib import Path
 
 SUPPORTED = {
@@ -21,24 +23,11 @@ def check_brackets(code):
     stack = []
     quote = None
     escaped = False
-    line_comment = False
-    block_comment = False
     line = 1
 
-    for i, char in enumerate(code):
-        next_char = code[i + 1] if i + 1 < len(code) else ""
-
+    for char in code:
         if char == "\n":
             line += 1
-            line_comment = False
-            continue
-
-        if line_comment:
-            continue
-
-        if block_comment:
-            if char == "*" and next_char == "/":
-                block_comment = False
             continue
 
         if quote:
@@ -52,23 +41,8 @@ def check_brackets(code):
 
         if char in ("'", '"', "`"):
             quote = char
-            continue
-
-        if char == "#" :
-            line_comment = True
-            continue
-
-        if char == "/" and next_char == "/":
-            line_comment = True
-            continue
-
-        if char == "/" and next_char == "*":
-            block_comment = True
-            continue
-
-        if char in "([{":
+        elif char in "([{":
             stack.append((char, line))
-
         elif char in ")]}":
             if not stack:
                 return f"Unexpected '{char}' on line {line}"
@@ -83,6 +57,27 @@ def check_brackets(code):
         return f"Unclosed '{opening}' from line {opening_line}"
 
     return None
+
+
+def check_javascript(path):
+    if not shutil.which("node"):
+        return "Node.js is not installed. Full JavaScript checking unavailable."
+
+    try:
+        result = subprocess.run(
+            ["node", "--check", str(path)],
+            capture_output=True,
+            text=True,
+            timeout=15
+        )
+
+        if result.returncode == 0:
+            return "JavaScript syntax: No errors found."
+
+        return "JavaScript syntax error:\n" + result.stderr.strip()
+
+    except subprocess.TimeoutExpired:
+        return "JavaScript analysis timed out."
 
 
 def analyze(file):
@@ -118,6 +113,13 @@ def analyze(file):
             print("Python syntax: No errors found.")
         except SyntaxError as error:
             print(f"Syntax error on line {error.lineno}: {error.msg}")
+
+    elif language == "JavaScript":
+        print(check_javascript(path))
+
+    else:
+        print("Basic structural analysis only.")
+        print("Full syntax diagnostics are not yet available.")
 
     bracket_error = check_brackets(code)
 
