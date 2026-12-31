@@ -1446,212 +1446,241 @@ function analyzeLua(code) {
 
  return out;
 }
+
 function analyzeExtendedBasics(code,language) {
  const out=[];
  const lines=code.split("\n");
  const defined=new Set([
-  "main","System","Console","Math","String","string",
-  "fmt","std","cout","cin","endl","printf","println",
-  "true","false","null","NULL","nil","None","self",
-  "int","float","double","char","bool","boolean",
-  "void","long","short","byte","var","let","const",
-  "return","if","else","while","for","new","public",
-  "static","class","fn","mut","func","package","import"
+  "main","System","Console","Math","String","string","fmt","std",
+  "cout","cin","cerr","endl","printf","println","print",
+  "true","false","null","NULL","nil","None","self","this",
+  "int","float","double","char","bool","boolean","void",
+  "long","short","byte","var","let","const","return","if",
+  "else","while","for","new","public","private","static",
+  "class","fn","mut","func","package","import","include",
+  "args","out","in","sizeof","struct","enum","main",
+  "i32","i64","u32","u64","f32","f64","usize","isize",
+  "String","str","vector","auto","true","false"
  ]);
- const arrays=new Map();
- const nullValues=new Set();
 
+ const arrays=new Map();
  const add=(line,title,explanation,suggestion,severity="error",category="Runtime")=>
   addIssue(out,line,title,explanation,suggestion,severity,category);
 
- // Collect declared variables and function parameters.
- lines.forEach(source=>{
+ const isString=v=>/^["']/.test(v);
+ const isBool=v=>/^(true|false)$/.test(v);
+ const isNumber=v=>/^-?\d+(?:\.\d+)?$/.test(v);
+ const valueType=v=>isString(v)?"string":isBool(v)?"boolean":isNumber(v)?"number":"unknown";
+ const expectedType=t=>{
+  if(/^(String|string|str)$/.test(t)) return "string";
+  if(/^(bool|boolean)$/.test(t)) return "boolean";
+  if(/^(char)$/.test(t)) return "character";
+  if(/^(int|long|short|byte|float|double|i\d+|u\d+|f\d+|usize|isize)$/.test(t)) return "number";
+  return "unknown";
+ };
+
+ // Collect simple variable declarations and function parameters.
+ for(const source of lines) {
   let m;
 
-  const patterns=[
-   /\b(?:int|long|short|byte|float|double|bool|boolean|char|String|string|var|auto)\s+\*?\s*([A-Za-z_]\w*)/g,
+  const declarations=[
+   /\b(?:int|long|short|byte|float|double|bool|boolean|char|String|string|auto)\s+[*&]?\s*([A-Za-z_]\w*)/g,
    /\b(?:let|var|const)\s+(?:mut\s+)?([A-Za-z_]\w*)/g,
    /\b([A-Za-z_]\w*)\s*:=/g,
-   /\bfunction\s+\w+\s*\(([^)]*)\)/g,
-   /\bfunc\s+\w+\s*\(([^)]*)\)/g,
-   /\bfn\s+\w+\s*\(([^)]*)\)/g
+   /\bvar\s+([A-Za-z_]\w*)\s+(?:int|string|bool|float\d+)/g,
+   /\blet\s+([A-Za-z_]\w*)\s*:/g
   ];
 
-  patterns.forEach((pattern,index)=>{
-   for(const match of source.matchAll(pattern)) {
-    if(index<3) defined.add(match[1]);
-    else {
-     match[1].split(",").forEach(param=>{
-      const name=param.trim().split(/[:\s*]+/)[0];
-      if(/^[A-Za-z_]\w*$/.test(name)) defined.add(name);
-     });
-    }
-   }
-  });
-
-  // Go declarations.
-  m=source.match(/\bvar\s+([A-Za-z_]\w*)\s+/);
-  if(m) defined.add(m[1]);
+  for(const pattern of declarations) {
+   for(const match of source.matchAll(pattern)) defined.add(match[1]);
+  }
 
   // Function names.
-  m=source.match(/\b(?:func|fn)\s+([A-Za-z_]\w*)/);
+  m=source.match(/\b(?:func|fn|function)\s+([A-Za-z_]\w*)/);
   if(m) defined.add(m[1]);
- });
 
- // Detect primitive type mismatches.
- lines.forEach((source,i)=>{
-  const n=i+1;
-  const patterns=[
-   /\b(int|long|short|byte|float|double|bool|boolean|char|String|string)\s+\*?\s*([A-Za-z_]\w*)\s*=\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|-?\d+(?:\.\d+)?|true|false|null|NULL)\b?/g,
-   /\bvar\s+([A-Za-z_]\w*)\s+(int|float64|float32|string|bool)\s*=\s*("(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?|true|false)\b?/g,
-   /\blet\s+(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*(i32|i64|u32|u64|f32|f64|String|bool)\s*=\s*("(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?|true|false)\b?/g
-  ];
+  // Function parameters.
+  m=source.match(/\b(?:function|func|fn)\s+\w*\s*\(([^)]*)\)/);
+  if(m) {
+   for(const p of m[1].split(",")) {
+    const name=p.trim().split(/[:\s*]+/)[0];
+    if(/^[A-Za-z_]\w*$/.test(name)) defined.add(name);
+   }
+  }
 
-  patterns.forEach((pattern,index)=>{
+  // Java, C#, C, C++ and Go-style typed parameters.
+  m=source.match(/\b(?:main|void|int|bool|string|String|func|fn)\s*\w*\s*\(([^)]*)\)/);
+  if(m) {
+   for(const p of m[1].split(",")) {
+    const parts=p.trim().split(/\s+/);
+    const name=parts.length>1?parts[parts.length-1]:parts[0];
+    if(/^[A-Za-z_]\w*$/.test(name)) defined.add(name);
+   }
+  }
+ }
+
+ // Type mismatch detection for C-family languages.
+ if(["java","c","cpp","csharp"].includes(language)) {
+  lines.forEach((source,i)=>{
+   const pattern=/\b(int|long|short|byte|float|double|bool|boolean|char|String|string)\s+[*&]?\s*([A-Za-z_]\w*)\s*=\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|-?\d+(?:\.\d+)?|true|false|null|NULL)\s*;/g;
+
    for(const m of source.matchAll(pattern)) {
-    const expected=index===0?m[1]:m[2];
-    const actualValue=index===0?m[3]:m[3];
-    const name=index===0?m[2]:m[1];
+    const type=expectedType(m[1]);
+    const actual=valueType(m[3]);
 
-    const expectedType=/^(String|string)$/.test(expected)?"string":
-     /^(bool|boolean)$/.test(expected)?"boolean":
-     /^(char)$/.test(expected)?"string":
-     "number";
-
-    const actualType=/^["']/.test(actualValue)?"string":
-     /^(true|false)$/.test(actualValue)?"boolean":
-     /^(null|NULL)$/.test(actualValue)?"null":"number";
-
-    if(expectedType!==actualType && actualType!=="null") {
-     add(n,"Type mismatch",
-      `'${name}' expects ${expectedType} but receives ${actualType}.`,
-      `Assign a ${expectedType} value to '${name}'.`);
+    if(type!=="unknown" && actual!=="unknown" && type!==actual &&
+       !(type==="character" && actual==="string" && m[3].length===3)) {
+     add(i+1,"Type mismatch",
+      `'${m[2]}' expects ${type} but receives ${actual}.`,
+      `Assign a ${type} value to '${m[2]}'.`);
     }
-
-    if(actualType==="null") nullValues.add(name);
    }
   });
+ }
 
-  // Detect explicitly null variables.
-  const nullMatch=source.match(
-   /\b(?:String|string|var|let|int|char|[A-Za-z_]\w*)\s+([A-Za-z_]\w*)\s*=\s*(?:null|NULL)\b/
-  );
-  if(nullMatch) nullValues.add(nullMatch[1]);
- });
+ // Go typed declarations.
+ if(language==="go") {
+  lines.forEach((source,i)=>{
+   const m=source.match(/\bvar\s+([A-Za-z_]\w*)\s+(int|int\d+|float\d+|string|bool)\s*=\s*("(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?|true|false)/);
+   if(m) {
+    const expected=expectedType(m[2]);
+    const actual=valueType(m[3]);
+    if(expected!==actual) {
+     add(i+1,"Type mismatch",
+      `'${m[1]}' expects ${expected} but receives ${actual}.`,
+      `Assign a ${expected} value to '${m[1]}'.`);
+    }
+   }
+  });
+ }
 
- // Detect array and table sizes.
+ // Rust annotated declarations.
+ if(language==="rust") {
+  lines.forEach((source,i)=>{
+   const m=source.match(/\blet\s+(?:mut\s+)?([A-Za-z_]\w*)\s*:\s*(i\d+|u\d+|f\d+|bool|String|str)\s*=\s*("(?:\\.|[^"\\])*"|-?\d+(?:\.\d+)?|true|false)/);
+   if(m) {
+    const expected=expectedType(m[2]);
+    const actual=valueType(m[3]);
+    if(expected!=="unknown" && expected!==actual) {
+     add(i+1,"Type mismatch",
+      `'${m[1]}' expects ${expected} but receives ${actual}.`,
+      `Assign a ${expected} value to '${m[1]}'.`);
+    }
+   }
+  });
+ }
+
+ // Assignment used as a condition instead of comparison.
+ if(["java","c","cpp","csharp"].includes(language)) {
+  lines.forEach((source,i)=>{
+   const m=source.match(/\bif\s*\(([^)]*)\)/);
+   if(m && /(?<![=!<>])=(?!=)/.test(m[1])) {
+    add(i+1,"Assignment in condition",
+     "A single '=' appears in an if condition where comparison may have been intended.",
+     "Use '==' to compare values.",
+     "warning","Logic");
+   }
+  });
+ }
+
+ if(language==="go" || language==="rust") {
+  lines.forEach((source,i)=>{
+   const m=source.match(/\bif\s+(.+?)\s*\{/);
+   if(m && /(?<![=!<>])=(?!=)/.test(m[1])) {
+    add(i+1,"Assignment in condition",
+     "An assignment appears in the condition instead of a comparison.",
+     "Use a valid comparison expression.",
+     "error","Logic");
+   }
+  });
+ }
+
+ // Determine fixed array sizes.
  lines.forEach(source=>{
   let m;
 
-  m=source.match(/\b([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]\s*=\s*\{/);
+  // C/C++/Java/C# fixed-size array declaration.
+  m=source.match(/\b(?:int|char|float|double|bool)\s+([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]\s*=\s*\{([^}]*)\}/);
   if(m) arrays.set(m[1],Number(m[2]));
 
-  m=source.match(/\b(?:int|char|float|double|bool)\s+([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]/);
-  if(m) arrays.set(m[1],Number(m[2]));
-
+  // C/C++/Java/C# inferred array initializer length.
   m=source.match(/\b(?:int|char|float|double|bool)\s*\[\s*\]\s*([A-Za-z_]\w*)\s*=\s*\{([^}]*)\}/);
   if(m) arrays.set(m[1],m[2].split(",").filter(x=>x.trim()).length);
 
-  m=source.match(/\b(?:let\s+)?([A-Za-z_]\w*)\s*=\s*\[([^\]]*)\]/);
-  if(m) arrays.set(m[1],m[2].split(",").filter(x=>x.trim()).length);
-
+  // Go slice or array initializer.
   m=source.match(/\b([A-Za-z_]\w*)\s*:=\s*\[\]\w+\s*\{([^}]*)\}/);
   if(m) arrays.set(m[1],m[2].split(",").filter(x=>x.trim()).length);
 
-  // Lua tables, including missing closing braces.
-  m=source.match(/\blocal\s+([A-Za-z_]\w*)\s*=\s*\{([^}\n]*)/);
-  if(language==="lua" && m) {
-   arrays.set(m[1],m[2].split(",").filter(x=>x.trim()).length);
+  // Rust array initializer.
+  m=source.match(/\blet\s+(?:mut\s+)?([A-Za-z_]\w*)\s*=\s*\[([^\]]*)\]/);
+  if(m) arrays.set(m[1],m[2].split(",").filter(x=>x.trim()).length);
+
+  // Lua tables, including incomplete table literals.
+  if(language==="lua") {
+   m=source.match(/\blocal\s+([A-Za-z_]\w*)\s*=\s*\{([^}\n]*)/);
+   if(m) arrays.set(m[1],m[2].split(",").filter(x=>x.trim()).length);
   }
  });
 
- // Inspect each line for common mistakes.
+ // Check array and table index usage.
  lines.forEach((source,i)=>{
-  const t=source.trim();
-  const n=i+1;
-
-  if(!t || t.startsWith("//") || t.startsWith("#") || t.startsWith("--")) return;
-
-  // Assignment inside conditions.
-  const condition=t.match(/\bif\s*\(([^)]*)\)/) ||
-   t.match(/\bif\s+(.+?)\s*\{/);
-
-  if(condition && /(?<![=<>~])=(?!=)/.test(condition[1])) {
-   add(n,"Assignment in condition",
-    "A single '=' appears inside a condition where a comparison may have been intended.",
-    "Use the language's equality operator when comparing values.",
-    "error","Logic");
-  }
-
-  // Array and table index bounds.
-  for(const m of t.matchAll(/\b([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]/g)) {
+  for(const m of source.matchAll(/\b([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]/g)) {
    const name=m[1];
    const index=Number(m[2]);
    const size=arrays.get(name);
 
-   if(size!==undefined && (index<0 || index>=size)) {
-    add(n,"Array or table index out of range",
+   if(size===undefined) continue;
+
+   if(language==="lua") {
+    if(index<1 || index>size) {
+     add(i+1,"Table index out of range",
+      `'${name}' contains ${size} sequential elements, but index ${index} is accessed.`,
+      `Use a valid Lua table index between 1 and ${size}.`);
+    }
+   } else if(index>=size) {
+    add(i+1,"Array index out of range",
      `'${name}' has ${size} elements, but index ${index} is accessed.`,
-     `Use a valid index for '${name}'.`);
-   }
-
-   if(language==="lua" && size!==undefined && index>size) {
-    add(n,"Table index out of range",
-     `'${name}' contains ${size} elements, but index ${index} is accessed.`,
-     `Use an index between 1 and ${size}.`);
+     `Use an index between 0 and ${size-1}.`);
    }
   }
+ });
 
-  // Null dereference checks.
-  for(const name of nullValues) {
-   if(new RegExp("\\b"+name+"\\s*(?:\\.\\s*\\w+|\\[)").test(t) ||
-      new RegExp("\\*\\s*"+name+"\\b").test(t)) {
-    add(n,"Possible null dereference",
-     `'${name}' may be null when it is accessed.`,
-     "Check that the value is not null before accessing it.");
-   }
+ // Detect undefined identifiers in common output expressions.
+ lines.forEach((source,i)=>{
+  const calls=[];
+
+  for(const m of source.matchAll(/\b(?:printf|println|Print|Println|WriteLine)\s*\(([^)]*)\)/g)) {
+   calls.push(m[1]);
   }
 
-  // Undefined identifiers inside common output statements.
-  if(language!=="lua") {
-   const calls=[
-    ...t.matchAll(/(?:println|printf|Println|Print|WriteLine)\s*\(([^)]*)\)/g),
-    ...t.matchAll(/println!\s*\(([^)]*)\)/g)
-   ];
+  for(const m of source.matchAll(/\bprintln!\s*\(([^)]*)\)/g)) {
+   calls.push(m[1]);
+  }
 
-   if(language==="cpp") {
-    const m=t.match(/\bcout\s*<<\s*(.+?)(?:;|$)/);
-    if(m) calls.push({0:m[0],1:m[1]});
-   }
+  if(language==="cpp") {
+   const m=source.match(/\bcout\s*<<\s*(.+?)(?:;|$)/);
+   if(m) calls.push(m[1]);
+  }
 
-   for(const call of calls) {
-    const expression=call[1].replace(
-     /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,""
-    );
+  for(let expression of calls) {
+   expression=expression.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,"");
 
-    for(const m of expression.matchAll(/\b[A-Za-z_]\w*\b/g)) {
-     const name=m[0];
-     if(defined.has(name) || expression.slice(0,m.index).endsWith(".")) continue;
+   for(const m of expression.matchAll(/\b[A-Za-z_]\w*\b/g)) {
+    const name=m[0];
 
-     if(!out.some(x=>x.line===n &&
-        x.title==="Possibly undefined variable" &&
-        x.explanation.includes(`'${name}'`))) {
-      add(n,"Possibly undefined variable",
-       `'${name}' is used but no matching declaration was found.`,
-       `Define '${name}' before using it, or check its spelling.`);
-     }
+    // Ignore member names and common output-format identifiers.
+    if(defined.has(name)) continue;
+    if(expression.slice(0,m.index).trimEnd().endsWith(".")) continue;
+    if(/^(?:out|in|err|endl|nil|null|NULL)$/.test(name)) continue;
+
+    if(!out.some(x=>x.line===i+1 &&
+       x.title==="Possibly undefined variable" &&
+       x.explanation.includes(`'${name}'`))) {
+     add(i+1,"Possibly undefined variable",
+      `'${name}' is used in an output expression but no matching declaration was found.`,
+      `Define '${name}' before using it, or check its spelling.`);
     }
    }
-  }
-
-  // Missing semicolon on common C output statements.
-  if(language==="c" &&
-     /^\s*(?:printf|scanf)\s*\(.*\)\s*$/.test(source) &&
-     !/[;{]\s*$/.test(source)) {
-   add(n,"Missing semicolon",
-    "This statement appears to be missing its terminating semicolon.",
-    "Add a semicolon at the end of the statement.",
-    "error","Syntax");
   }
  });
 
