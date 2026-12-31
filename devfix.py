@@ -23,11 +23,16 @@ def check_brackets(code):
     stack = []
     quote = None
     escaped = False
+    in_comment = False
     line = 1
 
     for char in code:
         if char == "\n":
             line += 1
+            in_comment = False
+            continue
+
+        if in_comment:
             continue
 
         if quote:
@@ -39,7 +44,9 @@ def check_brackets(code):
                 quote = None
             continue
 
-        if char in ("'", '"', "`"):
+        if char == "#":
+            in_comment = True
+        elif char in ("'", '"', "`"):
             quote = char
         elif char in "([{":
             stack.append((char, line))
@@ -51,6 +58,9 @@ def check_brackets(code):
 
             if opening != pairs[char]:
                 return f"Mismatched '{char}' on line {line}"
+
+    if quote:
+        return "Unclosed string."
 
     if stack:
         opening, opening_line = stack[-1]
