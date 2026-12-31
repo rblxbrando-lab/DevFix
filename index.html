@@ -266,6 +266,7 @@ footer {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/rust/rust.min.js"></script>
 
 
+
 <script>
 const languageSelect = document.getElementById("language");
 const lineCount = document.getElementById("lineCount");
@@ -299,7 +300,6 @@ const names = {
   rust: "Rust"
 };
 
-// Initialize CodeMirror. Keep the editor working if its CDN fails.
 const editorElement = document.getElementById("code");
 let editor;
 
@@ -332,6 +332,8 @@ if (typeof CodeMirror !== "undefined") {
     setValue: value => { editorElement.value = value; },
     lineCount: () => editorElement.value.split("\n").length,
     setOption: () => {},
+    setCursor: () => {},
+    focus: () => editorElement.focus(),
     on: (event, callback) => {
       if (event === "change") {
         editorElement.addEventListener("input", callback);
@@ -344,10 +346,13 @@ editor.setValue(
   "# Welcome to DevFix\n# Paste your code here to begin.\n"
 );
 
+let lastIssues = [];
+let activeFilter = "all";
+
 function updateEditorInfo() {
-  const count = editor.lineCount();
   lineCount.textContent =
-    count + (count === 1 ? " line" : " lines");
+    editor.lineCount() +
+    (editor.lineCount() === 1 ? " line" : " lines");
 }
 
 editor.on("change", updateEditorInfo);
@@ -359,18 +364,27 @@ languageSelect.addEventListener("change", () => {
   editorLanguage.textContent = names[language];
 });
 
-// Diagnostic helper
-function addIssue(issues, line, title, explanation, suggestion, severity = "error") {
+// Diagnostic creation
+function addIssue(
+  issues,
+  line,
+  title,
+  explanation,
+  suggestion,
+  severity = "error",
+  category = "Syntax"
+) {
   issues.push({
     line: Math.max(1, line),
     title,
     explanation,
     suggestion,
-    severity
+    severity,
+    category
   });
 }
 
-// Check brackets, strings and comments.
+// Structural analysis
 function analyzeStructure(code, language) {
   const issues = [];
   const stack = [];
@@ -384,7 +398,7 @@ function analyzeStructure(code, language) {
   let blockComment = false;
   let blockLine = 1;
 
-  const hashComments = ["python", "ruby"];
+  const hashComments = ["python"];
   const slashComments = [
     "javascript", "typescript", "java", "c",
     "cpp", "csharp", "go", "rust"
@@ -411,13 +425,9 @@ function analyzeStructure(code, language) {
     }
 
     if (quote) {
-      if (escaped) {
-        escaped = false;
-      } else if (ch === "\\") {
-        escaped = true;
-      } else if (ch === quote) {
-        quote = null;
-      }
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === quote) quote = null;
       continue;
     }
 
@@ -467,7 +477,7 @@ function analyzeStructure(code, language) {
         addIssue(
           issues, line,
           `Unexpected '${ch}'`,
-          "A closing bracket has no matching opening bracket.",
+          "This closing bracket has no matching opening bracket.",
           `Remove the extra '${ch}' or add its matching opening bracket.`
         );
         continue;
@@ -479,8 +489,8 @@ function analyzeStructure(code, language) {
         addIssue(
           issues, line,
           `Mismatched '${ch}'`,
-          `This bracket does not match the '${opening.char}' opened on line ${opening.line}.`,
-          "Check the opening and closing brackets around this section."
+          `This does not match the '${opening.char}' opened on line ${opening.line}.`,
+          "Check the opening and closing brackets in this section."
         );
         stack.pop();
       } else {
@@ -493,7 +503,7 @@ function analyzeStructure(code, language) {
     addIssue(
       issues, quoteLine,
       "Unclosed string",
-      "A quotation mark was opened but not closed.",
+      "A quotation mark was opened but never closed.",
       `Add the missing ${quote} quotation mark.`
     );
   }
@@ -523,12 +533,12 @@ function analyzeStructure(code, language) {
   return issues;
 }
 
-// Python-specific checks.
+// Python checks
 function analyzePython(code) {
   const issues = [];
   const lines = code.split("\n");
 
-  const blockPatterns = [
+  const blocks = [
     /^\s*(?:async\s+)?def\b/,
     /^\s*class\b/,
     /^\s*if\b/,
@@ -548,11 +558,8 @@ function analyzePython(code) {
 
     if (!trimmed || trimmed.startsWith("#")) return;
 
-    if (blockPatterns.some(pattern => pattern.test(original))) {
-      if (
-        !trimmed.endsWith(":") &&
-        !trimmed.endsWith("\\")
-      ) {
+    if (blocks.some(pattern => pattern.test(original))) {
+      if (!trimmed.endsWith(":") && !trimmed.endsWith("\\")) {
         addIssue(
           issues, line,
           "Possible missing colon",
@@ -567,7 +574,7 @@ function analyzePython(code) {
         issues, line,
         "Possible missing parentheses",
         "This looks like a function call without parentheses.",
-        "Check whether the function should be called using parentheses."
+        "Check whether the function should use parentheses."
       );
     }
 
@@ -575,7 +582,7 @@ function analyzePython(code) {
       addIssue(
         issues, line,
         "Possible assignment in condition",
-        "A single '=' assigns a value instead of comparing two values.",
+        "A single '=' assigns a value rather than comparing values.",
         "If you intended a comparison, use '=='.",
         "warning"
       );
@@ -585,7 +592,7 @@ function analyzePython(code) {
       addIssue(
         issues, line,
         "Bare exception handler",
-        "This catches every exception and can hide unexpected problems.",
+        "This catches every exception and may hide unexpected problems.",
         "Consider catching a specific exception type.",
         "warning"
       );
@@ -596,7 +603,16 @@ function analyzePython(code) {
         issues, line,
         "Incomplete import",
         "The import statement does not name a module.",
-        "Add the module name after import."
+        "Add a module name after import."
+      );
+    }
+
+    if (/^\s*def\s+\w+\s*\([^)]*$/.test(original)) {
+      addIssue(
+        issues, line,
+        "Incomplete function parameters",
+        "The function parameter list may not be closed.",
+        "Check the closing parenthesis."
       );
     }
   });
@@ -604,26 +620,27 @@ function analyzePython(code) {
   return issues;
 }
 
-// JavaScript syntax check. This compiles the text but DOES NOT execute it.
-function analyzeJavaScript(code) {
+// JavaScript and TypeScript checks
+function analyzeJavaScript(code, language) {
   const issues = [];
-
-  try {
-    new Function(code);
-  } catch (error) {
-    const message = error.message || "Invalid JavaScript syntax.";
-    const match = message.match(/(?:line|:)\s*(\d+)/i);
-    const line = match ? Number(match[1]) : 1;
-
-    addIssue(
-      issues, line,
-      "JavaScript syntax error",
-      message,
-      "Review the syntax near the reported location. Check parentheses, braces, commas and keywords."
-    );
-  }
-
   const lines = code.split("\n");
+
+  if (language === "javascript") {
+    try {
+      new Function(code);
+    } catch (error) {
+      const message = error.message || "Invalid JavaScript syntax.";
+      const match = message.match(/(?:line|:)\s*(\d+)/i);
+
+      addIssue(
+        issues,
+        match ? Number(match[1]) : 1,
+        "JavaScript syntax error",
+        message,
+        "Review the syntax, brackets, commas and keywords."
+      );
+    }
+  }
 
   lines.forEach((original, index) => {
     const trimmed = original.trim();
@@ -643,9 +660,54 @@ function analyzeJavaScript(code) {
       addIssue(
         issues, index + 1,
         "Use of var",
-        "var has function scope and can cause confusing behavior.",
-        "Consider using let or const where appropriate.",
-        "warning"
+        "var has function scope and can make code harder to maintain.",
+        "Consider using let or const.",
+        "warning",
+        "Quality"
+      );
+    }
+
+    if (/\beval\s*\(/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Dangerous eval usage",
+        "eval executes a string as code and can introduce security risks.",
+        "Avoid eval and use safer alternatives.",
+        "warning",
+        "Security"
+      );
+    }
+
+    if (/\bdocument\.write\s*\(/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "document.write usage",
+        "document.write can overwrite page content and create security problems.",
+        "Consider safer DOM manipulation.",
+        "warning",
+        "Security"
+      );
+    }
+
+    if (/\.innerHTML\s*=/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Potential unsafe HTML insertion",
+        "Inserting untrusted content through innerHTML can cause cross-site scripting.",
+        "Use textContent for plain text or sanitize trusted HTML.",
+        "warning",
+        "Security"
+      );
+    }
+
+    if (/\bdebugger\s*;?/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Debugger statement",
+        "A debugger statement can pause execution during development.",
+        "Remove it before production if it is no longer needed.",
+        "warning",
+        "Quality"
       );
     }
   });
@@ -653,17 +715,57 @@ function analyzeJavaScript(code) {
   return issues;
 }
 
-// Additional common checks for other languages.
+// General checks
 function analyzeCommon(code, language) {
   const issues = [];
   const lines = code.split("\n");
+  const seen = new Map();
 
   lines.forEach((original, index) => {
     const trimmed = original.trim();
+    const line = index + 1;
+
     if (!trimmed) return;
 
-    if (language === "lua" && /^\s*function\b/.test(original)) {
-      if (!/\bfunction\b/.test(trimmed)) return;
+    if (trimmed.length > 120) {
+      addIssue(
+        issues, line,
+        "Very long line",
+        "This line is longer than 120 characters and may be difficult to read.",
+        "Consider breaking it into smaller sections.",
+        "warning",
+        "Quality"
+      );
+    }
+
+    if (/\b(TODO|FIXME)\b/.test(trimmed)) {
+      addIssue(
+        issues, line,
+        "Unfinished code marker",
+        "This line contains a TODO or FIXME marker.",
+        "Review whether this task needs to be completed.",
+        "warning",
+        "Quality"
+      );
+    }
+
+    if (
+      !trimmed.startsWith("//") &&
+      !trimmed.startsWith("#") &&
+      trimmed.length > 8
+    ) {
+      if (seen.has(trimmed)) {
+        addIssue(
+          issues, line,
+          "Repeated code line",
+          `This line is identical to line ${seen.get(trimmed)}.`,
+          "Check whether this repetition is intentional.",
+          "warning",
+          "Quality"
+        );
+      } else {
+        seen.set(trimmed, line);
+      }
     }
 
     if (
@@ -671,23 +773,10 @@ function analyzeCommon(code, language) {
       /\b(?:if|for|while)\s+[^()]*$/.test(trimmed)
     ) {
       addIssue(
-        issues, index + 1,
+        issues, line,
         "Check condition parentheses",
         "This control statement may be missing parentheses.",
-        "Check that the condition is enclosed in matching parentheses.",
-        "warning"
-      );
-    }
-
-    if (
-      ["javascript", "typescript", "java", "c", "cpp", "csharp", "go", "rust"].includes(language) &&
-      /\b(?:TODO|FIXME)\b/.test(trimmed)
-    ) {
-      addIssue(
-        issues, index + 1,
-        "Unfinished code marker",
-        "This line contains a TODO or FIXME marker.",
-        "Review whether this unfinished task needs to be completed.",
+        "Check that its condition is enclosed in parentheses.",
         "warning"
       );
     }
@@ -696,45 +785,205 @@ function analyzeCommon(code, language) {
   return issues;
 }
 
-// Render diagnostic cards safely.
-function displayResults(issues) {
+// Additional security checks for Python.
+function analyzePythonSecurity(code) {
+  const issues = [];
+
+  code.split("\n").forEach((line, index) => {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith("#")) return;
+
+    if (/\beval\s*\(/.test(trimmed) || /\bexec\s*\(/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Dynamic code execution",
+        "eval or exec can execute arbitrary code and create security risks.",
+        "Avoid executing untrusted strings as code.",
+        "warning",
+        "Security"
+      );
+    }
+
+    if (/\bpickle\.loads?\s*\(/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Unsafe deserialization risk",
+        "Loading untrusted pickle data can execute malicious code.",
+        "Never load pickle data from an untrusted source.",
+        "warning",
+        "Security"
+      );
+    }
+
+    if (/\bsubprocess\.(?:run|Popen|call)\s*\(/.test(trimmed) &&
+        /shell\s*=\s*True/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Shell command execution risk",
+        "Using shell=True with untrusted input can allow command injection.",
+        "Avoid shell=True or strictly validate all input.",
+        "warning",
+        "Security"
+      );
+    }
+  });
+
+  return issues;
+}
+
+// Build the dashboard interface.
+function buildDashboard() {
   results.replaceChildren();
 
-  issues.sort((a, b) => a.line - b.line);
-
-  const errors = issues.filter(issue => issue.severity === "error").length;
-  const warnings = issues.length - errors;
+  const dashboard = document.createElement("div");
+  dashboard.id = "devfixDashboard";
+  dashboard.style.display = "grid";
+  dashboard.style.gap = "14px";
+  dashboard.style.width = "100%";
 
   const heading = document.createElement("h3");
-  heading.textContent = issues.length
-    ? `${issues.length} potential issue${issues.length === 1 ? "" : "s"} found`
-    : "Analysis passed";
+  heading.textContent = "DevFix Analysis";
+  dashboard.appendChild(heading);
 
-  const intro = document.createElement("p");
-  intro.textContent = issues.length
-    ? `${errors} error(s) · ${warnings} warning(s). Review each diagnostic below.`
-    : "No obvious issues were detected by the available checks. This does not guarantee that the code is correct.";
+  const stats = document.createElement("div");
+  stats.id = "devfixStats";
+  stats.style.display = "grid";
+  stats.style.gridTemplateColumns = "repeat(auto-fit,minmax(110px,1fr))";
+  stats.style.gap = "10px";
+  dashboard.appendChild(stats);
 
-  results.append(heading, intro);
+  const controls = document.createElement("div");
+  controls.style.display = "flex";
+  controls.style.flexWrap = "wrap";
+  controls.style.gap = "8px";
 
-  if (!issues.length) {
-    const icon = document.createElement("div");
-    icon.className = "result-icon success";
-    icon.textContent = "✓";
-    results.prepend(icon);
+  const filter = document.createElement("select");
+  filter.id = "devfixFilter";
+  filter.style.padding = "10px";
+  filter.style.borderRadius = "8px";
+  filter.style.maxWidth = "100%";
+
+  [
+    ["all", "All diagnostics"],
+    ["error", "Errors"],
+    ["warning", "Warnings"],
+    ["Security", "Security"],
+    ["Quality", "Quality"],
+    ["Syntax", "Syntax"]
+  ].forEach(([value, label]) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = label;
+    filter.appendChild(option);
+  });
+
+  filter.addEventListener("change", () => {
+    activeFilter = filter.value;
+    renderIssues();
+  });
+
+  const copyButton = document.createElement("button");
+  copyButton.textContent = "Copy report";
+  copyButton.type = "button";
+  copyButton.addEventListener("click", copyReport);
+
+  controls.append(filter, copyButton);
+  dashboard.appendChild(controls);
+
+  const list = document.createElement("div");
+  list.id = "devfixIssueList";
+  list.style.display = "grid";
+  list.style.gap = "10px";
+  dashboard.appendChild(list);
+
+  const note = document.createElement("p");
+  note.textContent =
+    "DevFix uses static checks. Findings are suggestions, not proof of a vulnerability or a complete compiler diagnosis.";
+  note.style.fontSize = "12px";
+  note.style.opacity = "0.75";
+  dashboard.appendChild(note);
+
+  results.appendChild(dashboard);
+}
+
+function makeStat(label, value) {
+  const card = document.createElement("div");
+  card.style.padding = "14px";
+  card.style.border = "1px solid #64748b55";
+  card.style.borderRadius = "10px";
+
+  const number = document.createElement("strong");
+  number.textContent = value;
+  number.style.display = "block";
+  number.style.fontSize = "24px";
+
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  caption.style.fontSize = "12px";
+
+  card.append(number, caption);
+  return card;
+}
+
+function updateStats() {
+  const stats = document.getElementById("devfixStats");
+  if (!stats) return;
+
+  const errors = lastIssues.filter(x => x.severity === "error").length;
+  const warnings = lastIssues.filter(x => x.severity === "warning").length;
+  const security = lastIssues.filter(x => x.category === "Security").length;
+  const quality = lastIssues.filter(x => x.category === "Quality").length;
+
+  stats.replaceChildren(
+    makeStat("Total issues", lastIssues.length),
+    makeStat("Errors", errors),
+    makeStat("Warnings", warnings),
+    makeStat("Security flags", security),
+    makeStat("Quality flags", quality)
+  );
+}
+
+function renderIssues() {
+  const list = document.getElementById("devfixIssueList");
+  if (!list) return;
+
+  list.replaceChildren();
+
+  const visible = lastIssues.filter(issue => {
+    if (activeFilter === "all") return true;
+    if (activeFilter === "error" || activeFilter === "warning") {
+      return issue.severity === activeFilter;
+    }
+    return issue.category === activeFilter;
+  });
+
+  if (!visible.length) {
+    const empty = document.createElement("p");
+    empty.textContent = "No diagnostics in this category.";
+    list.appendChild(empty);
     return;
   }
 
-  issues.forEach((issue, index) => {
-    const card = document.createElement("div");
-    card.className = "diagnostic";
+  visible.forEach((issue, index) => {
+    const card = document.createElement("button");
+    card.type = "button";
+    card.style.textAlign = "left";
+    card.style.padding = "14px";
+    card.style.border = "1px solid #64748b66";
+    card.style.borderRadius = "10px";
+    card.style.background = "transparent";
+    card.style.color = "inherit";
+    card.style.cursor = "pointer";
+    card.style.width = "100%";
 
     const title = document.createElement("strong");
-    title.className = issue.severity === "warning" ? "warning" : "error";
-    title.textContent = `${index + 1}. ${issue.title}`;
+    title.textContent = `${issue.title} · Line ${issue.line}`;
 
-    const location = document.createElement("p");
-    location.textContent = `Line ${issue.line} · ${issue.severity.toUpperCase()}`;
+    const meta = document.createElement("p");
+    meta.textContent =
+      `${issue.severity.toUpperCase()} · ${issue.category}`;
+    meta.style.fontSize = "11px";
+    meta.style.opacity = "0.7";
 
     const explanation = document.createElement("p");
     explanation.textContent = issue.explanation;
@@ -742,12 +991,55 @@ function displayResults(issues) {
     const suggestion = document.createElement("p");
     suggestion.textContent = `Suggested fix: ${issue.suggestion}`;
 
-    card.append(title, location, explanation, suggestion);
-    results.appendChild(card);
+    card.append(title, meta, explanation, suggestion);
+
+    card.addEventListener("click", () => {
+      if (typeof editor.setCursor === "function") {
+        editor.setCursor({ line: issue.line - 1, ch: 0 });
+        editor.focus();
+      }
+    });
+
+    list.appendChild(card);
   });
 }
 
-// Main analysis function.
+// Copy the full report.
+async function copyReport() {
+  const language = names[languageSelect.value];
+
+  const report = [
+    "DEVFIX DIAGNOSTIC REPORT",
+    `Language: ${language}`,
+    `Total issues: ${lastIssues.length}`,
+    "",
+    ...lastIssues.map(issue =>
+      `[${issue.severity.toUpperCase()}] Line ${issue.line}: ${issue.title}\n` +
+      `${issue.explanation}\n` +
+      `Suggested fix: ${issue.suggestion}`
+    )
+  ].join("\n\n");
+
+  try {
+    await navigator.clipboard.writeText(report);
+    const button = results.querySelector("button");
+    if (button) button.textContent = "Report copied!";
+  } catch {
+    const area = document.createElement("textarea");
+    area.value = report;
+    document.body.appendChild(area);
+    area.select();
+    const copied = document.execCommand("copy");
+    area.remove();
+
+    const button = results.querySelector("button");
+    if (button) {
+      button.textContent = copied ? "Report copied!" : "Copy unavailable";
+    }
+  }
+}
+
+// Run complete analysis.
 function analyzeCode() {
   const code = editor.getValue();
   const language = languageSelect.value;
@@ -761,16 +1053,78 @@ function analyzeCode() {
 
   if (language === "python") {
     issues.push(...analyzePython(code));
+    issues.push(...analyzePythonSecurity(code));
   }
 
-  if (language === "javascript") {
-    issues.push(...analyzeJavaScript(code));
+  if (language === "javascript" || language === "typescript") {
+    issues.push(...analyzeJavaScript(code, language));
   }
 
   issues.push(...analyzeCommon(code, language));
 
-  displayResults(issues);
+  // Remove exact duplicate diagnostics.
+  const unique = [];
+  const seen = new Set();
+
+  issues.forEach(issue => {
+    const key = [
+      issue.line,
+      issue.title,
+      issue.explanation
+    ].join("|");
+
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(issue);
+    }
+  });
+
+  lastIssues = unique;
+  activeFilter = "all";
+
+  buildDashboard();
+  updateStats();
+  renderIssues();
 }
+
+// Editor utility buttons.
+function addEditorControls() {
+  const controls = document.createElement("div");
+  controls.id = "devfixEditorControls";
+  controls.style.display = "flex";
+  controls.style.flexWrap = "wrap";
+  controls.style.gap = "8px";
+  controls.style.margin = "10px 0";
+
+  function makeButton(label, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  controls.append(
+    makeButton("Clear editor", () => {
+      editor.setValue("");
+      results.textContent = "Editor cleared. Paste code to begin.";
+    }),
+    makeButton("Restore sample", () => {
+      editor.setValue(
+        "# DevFix sample\n" +
+        "def greet(name)\n" +
+        "    print('Hello, ' + name\n" +
+        "    return name\n"
+      );
+      results.textContent = "Sample restored. Run analysis to inspect it.";
+    })
+  );
+
+  const anchor = editorElement.closest(".CodeMirror") || editorElement;
+  anchor.parentNode.insertBefore(controls, anchor.nextSibling);
+}
+
+addEditorControls();
 
 analyzeButton.addEventListener("click", analyzeCode);
 </script>
