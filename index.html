@@ -266,6 +266,7 @@ footer {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/rust/rust.min.js"></script>
 
 <script>
+
 const languageSelect = document.getElementById("language");
 const lineCount = document.getElementById("lineCount");
 const editorLanguage = document.getElementById("editorLanguage");
@@ -308,7 +309,6 @@ const editor = CodeMirror.fromTextArea(
     indentUnit: 4,
     tabSize: 4,
     indentWithTabs: false,
-    autofocus: false,
     matchBrackets: true,
     extraKeys: {
       Tab: function(cm) {
@@ -322,7 +322,8 @@ editor.setValue("# Welcome to DevFix\n# Paste your code here to begin.\n");
 
 function updateEditorInfo() {
   const count = editor.lineCount();
-  lineCount.textContent = count + (count === 1 ? " line" : " lines");
+  lineCount.textContent =
+    count + (count === 1 ? " line" : " lines");
 }
 
 editor.on("change", updateEditorInfo);
@@ -334,54 +335,31 @@ languageSelect.addEventListener("change", () => {
   editorLanguage.textContent = names[language];
 });
 
-function showResult(type, title, message) {
-  const icons = {
-    success: "✓",
-    error: "!",
-    warning: "⚠"
-  };
-
-  results.replaceChildren();
-
-  const icon = document.createElement("div");
-  icon.className = "result-icon " + type;
-  icon.textContent = icons[type];
-
-  const heading = document.createElement("h3");
-  heading.textContent = title;
-
-  const paragraph = document.createElement("p");
-  paragraph.textContent = message;
-
-  const diagnostic = document.createElement("div");
-  diagnostic.className = "diagnostic";
-  diagnostic.textContent =
-    "DEVFIX DIAGNOSTIC\n\n" +
-    (type === "success"
-      ? "Structural analysis completed."
-      : "Review the reported issue and inspect your code.");
-
-  results.append(icon, heading, paragraph, diagnostic);
+function addIssue(issues, line, title, explanation, suggestion) {
+  issues.push({
+    line,
+    title,
+    explanation,
+    suggestion
+  });
 }
 
-function analyzeCode() {
-  const code = editor.getValue();
-  const language = languageSelect.value;
-
-  if (!code.trim()) {
-    showResult("warning", "Nothing to analyze",
-      "Paste some code into the editor first.");
-    return;
-  }
-
-  const pairs = { ")": "(", "]": "[", "}": "{" };
+function analyzeStructure(code, language) {
+  const issues = [];
   const stack = [];
+  const pairs = {
+    ")": "(",
+    "]": "[",
+    "}": "{"
+  };
+
   let quote = null;
+  let quoteLine = 0;
   let escaped = false;
-  let line = 1;
-  let error = null;
   let inLineComment = false;
   let inBlockComment = false;
+  let blockCommentLine = 0;
+  let line = 1;
 
   const hashComments = ["python"];
   const slashComments = [
@@ -410,9 +388,13 @@ function analyzeCode() {
     }
 
     if (quote) {
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === quote) quote = null;
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === quote) {
+        quote = null;
+      }
       continue;
     }
 
@@ -441,55 +423,199 @@ function analyzeCode() {
       char === "/" && next === "*"
     ) {
       inBlockComment = true;
+      blockCommentLine = line;
       i++;
       continue;
     }
 
     if (char === "'" || char === '"' || char === "`") {
       quote = char;
+      quoteLine = line;
       continue;
     }
 
     if ("([{".includes(char)) {
       stack.push({ char, line });
-    } else if (")] }".replace(" ", "").includes(char)) {
+      continue;
+    }
+
+    if (")] }".replace(" ", "").includes(char)) {
       if (!stack.length) {
-        error = `Unexpected '${char}' on line ${line}.`;
-        break;
+        addIssue(
+          issues,
+          line,
+          `Unexpected '${char}'`,
+          `A closing '${char}' was found without an opening bracket.`,
+          `Remove the extra '${char}' or add its matching opening bracket.`
+        );
+        continue;
       }
 
-      const opening = stack.pop();
+      const opening = stack[stack.length - 1];
 
       if (opening.char !== pairs[char]) {
-        error = `Mismatched '${char}' on line ${line}.`;
-        break;
+        addIssue(
+          issues,
+          line,
+          `Mismatched '${char}'`,
+          `This closing bracket does not match the opening '${opening.char}' on line ${opening.line}.`,
+          `Check the opening and closing brackets around line ${line}.`
+        );
+
+        stack.pop();
+      } else {
+        stack.pop();
       }
     }
   }
 
-  if (!error && quote) {
-    error = "A string appears to be missing its closing quote.";
+  if (quote) {
+    addIssue(
+      issues,
+      quoteLine,
+      "Unclosed string",
+      "A string was opened but its closing quotation mark was not found.",
+      `Add the missing ${quote} quotation mark.`
+    );
   }
 
-  if (!error && inBlockComment) {
-    error = "A block comment appears to be missing its closing marker.";
+  if (inBlockComment) {
+    addIssue(
+      issues,
+      blockCommentLine,
+      "Unclosed block comment",
+      "A block comment was opened but never closed.",
+      "Add the closing */ marker."
+    );
   }
 
-  if (!error && stack.length) {
-    const opening = stack[stack.length - 1];
-    error = `Unclosed '${opening.char}' from line ${opening.line}.`;
+  for (const opening of stack) {
+    const closing = {
+      "(": ")",
+      "[": "]",
+      "{": "}"
+    }[opening.char];
+
+    addIssue(
+      issues,
+      opening.line,
+      `Unclosed '${opening.char}'`,
+      `The opening '${opening.char}' on this line has no matching closing bracket.`,
+      `Add the missing '${closing}' bracket.`
+    );
   }
 
-  if (error) {
-    showResult("error", "Potential structural issue detected", error);
-  } else {
-    showResult("success", "Structural scan passed",
-      "No obvious bracket or string issues were found. This is not a full language syntax check.");
+  return issues;
+}
+
+function analyzePythonRules(code) {
+  const issues = [];
+  const lines = code.split("\n");
+
+  const patterns = [
+    /^\s*(?:async\s+)?def\b/,
+    /^\s*class\b/,
+    /^\s*if\b/,
+    /^\s*elif\b/,
+    /^\s*else\s*$/,
+    /^\s*for\b/,
+    /^\s*while\b/,
+    /^\s*try\s*$/,
+    /^\s*except\b/,
+    /^\s*finally\s*$/,
+    /^\s*with\b/
+  ];
+
+  lines.forEach((original, index) => {
+    const trimmed = original.trim();
+
+    if (!trimmed || trimmed.startsWith("#")) return;
+
+    if (!patterns.some(pattern => pattern.test(original))) return;
+
+    if (trimmed.endsWith(":")) return;
+
+    if (trimmed.includes("#")) {
+      // Ignore possible comments when checking the final colon.
+    }
+
+    if (trimmed.endsWith("(") || trimmed.endsWith(",")) return;
+
+    addIssue(
+      issues,
+      index + 1,
+      "Possible missing colon",
+      "This Python statement usually requires a colon at the end.",
+      "Check the statement and add ':' where required."
+    );
+  });
+
+  return issues;
+}
+
+function displayResults(issues) {
+  results.replaceChildren();
+
+  const heading = document.createElement("h3");
+  heading.textContent = issues.length
+    ? `${issues.length} potential issue${issues.length === 1 ? "" : "s"} found`
+    : "Structural scan passed";
+
+  const intro = document.createElement("p");
+  intro.textContent = issues.length
+    ? "Review the diagnostics below. Suggestions are recommendations, not automatic changes."
+    : "No obvious structural issues were detected. This does not guarantee that the code is syntactically or logically correct.";
+
+  results.append(heading, intro);
+
+  if (!issues.length) {
+    const icon = document.createElement("div");
+    icon.className = "result-icon success";
+    icon.textContent = "✓";
+    results.prepend(icon);
+    return;
   }
+
+  issues.sort((a, b) => a.line - b.line);
+
+  issues.forEach((issue, index) => {
+    const card = document.createElement("div");
+    card.className = "diagnostic";
+
+    const title = document.createElement("strong");
+    title.className = "error";
+    title.textContent = `${index + 1}. ${issue.title}`;
+
+    const location = document.createElement("p");
+    location.textContent = `Line ${issue.line}`;
+
+    const explanation = document.createElement("p");
+    explanation.textContent = issue.explanation;
+
+    const suggestion = document.createElement("p");
+    suggestion.textContent = `Suggested fix: ${issue.suggestion}`;
+
+    card.append(title, location, explanation, suggestion);
+    results.appendChild(card);
+  });
+}
+
+function analyzeCode() {
+  const code = editor.getValue();
+  const language = languageSelect.value;
+
+  if (!code.trim()) {
+    results.textContent = "Paste some code before running an analysis.";
+    return;
+  }
+
+  const issues = analyzeStructure(code, language);
+
+  if (language === "python") {
+    issues.push(...analyzePythonRules(code));
+  }
+
+  displayResults(issues);
 }
 
 analyzeButton.addEventListener("click", analyzeCode);
-</script>
-
-</body>
-</html>
