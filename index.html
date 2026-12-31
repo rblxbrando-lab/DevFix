@@ -892,18 +892,44 @@ function analyzePython(code) {
    }
   }
 
-  // Undefined names inside simple print expressions.
+    // Undefined names inside simple print expressions.
   const printMatch=s.match(/^print\s*\((.*)\)\s*$/);
 
   if(printMatch) {
    const expression=printMatch[1];
+   const withoutStrings=expression.replace(
+    /(["'])(?:\\.|(?!\1)[^\\])*\1/g,""
+   );
 
-   for(const match of expression.matchAll(/\b([A-Za-z_]\w*)\b/g)) {
+   for(const match of withoutStrings.matchAll(/\b([A-Za-z_]\w*)\b/g)) {
     const name=match[1];
 
     if(defined.has(name) ||
        importedNames.has(name) ||
        ["print","True","False","None"].includes(name)) continue;
+
+    // Avoid duplicate undefined-variable warnings for attribute typos.
+    const attributeTypo=s.match(/\bself\.([A-Za-z_]\w*)\b/);
+
+    if(attributeTypo &&
+       attributeTypo[1]===name &&
+       attributes.size) {
+     const closest=[...attributes]
+      .map(x=>({name:x,distance:distance(name,x)}))
+      .sort((a,b)=>a.distance-b.distance)[0];
+
+     if(closest && closest.distance<=2) continue;
+    }
+
+    if(out.some(x=>x.line===n &&
+       x.title==="Possibly undefined variable")) continue;
+
+    add(n,"Possibly undefined variable",
+     `'${name}' is used in this print expression but no matching definition was found.`,
+     `Define '${name}' before using it, or check its spelling.`,
+     "error","Runtime");
+   }
+  }
 
     // Avoid treating quoted string contents as variable names.
     const withoutStrings=expression.replace(/(["'])(?:\\.|(?!\1)[^\\])*\1/g,"");
