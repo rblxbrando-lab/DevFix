@@ -931,11 +931,6 @@ function analyzePython(code) {
    }
   }
 
-    // Avoid treating quoted string contents as variable names.
-    const withoutStrings=expression.replace(/(["'])(?:\\.|(?!\1)[^\\])*\1/g,"");
-
-    if(!new RegExp("\\b"+name+"\\b").test(withoutStrings)) continue;
-
     // Avoid duplicate findings for the same line.
     if(out.some(x=>x.line===n && x.title==="Possibly undefined variable")) continue;
 
