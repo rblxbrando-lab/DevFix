@@ -10,6 +10,7 @@ Please do not publish sensitive vulnerability details in public issues.
 
 | Version | Supported |
 |---|---|
+| 0.2.x | Yes |
 | 0.1.x | Yes |
 
 ## Response
