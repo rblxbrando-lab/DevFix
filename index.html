@@ -1067,7 +1067,49 @@ function analyzeJavaScript(code,language) {
    typedVariables.set(m[1],m[2]);
   }
  }
+ // Check primitive property types inside typed interface objects.
+ if(isTS) {
+  const objectPattern =
+   /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*)\s*=\s*\{([\s\S]*?)\}/g;
 
+  for(const objectMatch of code.matchAll(objectPattern)) {
+   const interfaceName = objectMatch[2];
+   const props = interfaces.get(interfaceName);
+
+   if(!props) continue;
+
+   const body = objectMatch[3];
+   const bodyOffset = objectMatch.index + objectMatch[0].indexOf(body);
+
+   const propertyPattern =
+    /^\s*([A-Za-z_$][\w$]*)\s*:\s*("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|true|false|null|-?\d+(?:\.\d+)?)/gm;
+
+   for(const propertyMatch of body.matchAll(propertyPattern)) {
+    const property = propertyMatch[1];
+    const value = propertyMatch[2];
+    const expected = props.get(property);
+
+    if(!expected || !/^(string|number|boolean)$/.test(expected)) continue;
+
+    const actual = /^["']/.test(value) ? "string" :
+     /^(true|false)$/.test(value) ? "boolean" :
+     value === "null" ? "null" : "number";
+
+    if(expected !== actual) {
+     const line = code.slice(
+      0,
+      bodyOffset + propertyMatch.index
+     ).split("\n").length;
+
+     add(line,"Interface property type mismatch",
+      `'${property}' in '${objectMatch[1]}' expects ${expected} but receives ${actual}.`,
+      `Assign a ${expected} value to '${property}'.`,
+      "error","Type");
+    }
+   }
+  }
+ }
+ 
  // Analyze each line.
  lines.forEach((source,i)=>{
   const n=i+1;
