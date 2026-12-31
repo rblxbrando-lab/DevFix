@@ -1,93 +1,217 @@
 
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#090d16">
-<title>DevFix — Code Diagnostics</title>
+<title>DevFix — Advanced Code Diagnostics</title>
+
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css">
+
 <style>
-:root{--bg:#090d16;--panel:#111827;--panel2:#182235;--border:#26344a;--text:#edf3ff;--muted:#8b9bb4;--accent:#6c8cff;--green:#39d98a;--red:#ff647c;--amber:#ffc66d}
+:root {
+ --bg:#090d16;--panel:#111827;--panel2:#182235;
+ --border:#26344a;--text:#edf3ff;--muted:#8b9bb4;
+ --accent:#6c8cff;--green:#39d98a;--red:#ff647c;
+ --amber:#ffc66d;
+}
 *{box-sizing:border-box;margin:0;padding:0}
-body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100vh}
-header{height:72px;padding:0 7%;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border)}
-.logo{font-size:23px;font-weight:800;letter-spacing:-1px}.logo span{color:var(--accent)}
+body{
+ background:var(--bg);color:var(--text);
+ font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+ min-height:100vh;
+}
+header{
+ min-height:72px;padding:0 7%;display:flex;align-items:center;
+ justify-content:space-between;border-bottom:1px solid var(--border);
+}
+.logo{font-size:23px;font-weight:800;letter-spacing:-1px}
+.logo span{color:var(--accent)}
 .status{color:var(--green);font-size:12px}
-main{max-width:1320px;margin:54px auto;padding:0 22px}
-.hero{margin-bottom:30px}.eyebrow{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:2px;margin-bottom:14px}
+main{max-width:1450px;margin:48px auto;padding:0 22px}
+.hero{margin-bottom:30px}
+.eyebrow{color:var(--accent);font-size:12px;font-weight:700;letter-spacing:2px;margin-bottom:14px}
 h1{font-size:clamp(34px,6vw,54px);letter-spacing:-2px;margin-bottom:14px}
-.hero p{color:var(--muted);line-height:1.7;max-width:650px}
-.workspace{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);gap:20px}
-.panel{background:var(--panel);border:1px solid var(--border);border-radius:13px;overflow:hidden;min-width:0;transition:border-color .2s}
-.panel:hover{border-color:#405477}
-.panel-header{padding:17px 19px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
-.panel-header h2{font-size:14px}.panel-header span{font-size:11px;color:var(--muted)}
-.toolbar{padding:14px 17px;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.hero p{color:var(--muted);line-height:1.7;max-width:680px}
+.workspace{
+ display:grid;grid-template-columns:minmax(0,1.45fr) minmax(320px,1fr);
+ gap:20px;align-items:start;
+}
+.panel{
+ background:var(--panel);border:1px solid var(--border);
+ border-radius:13px;overflow:hidden;min-width:0;
+}
+.panel-header{
+ padding:17px 19px;border-bottom:1px solid var(--border);
+ display:flex;justify-content:space-between;align-items:center;
+}
+.panel-header h2{font-size:14px}
+.panel-header span{font-size:11px;color:var(--muted)}
+.toolbar{
+ padding:14px 17px;display:flex;align-items:center;
+ justify-content:space-between;gap:10px;flex-wrap:wrap;
+}
 select,button{border-radius:7px;padding:10px 13px;font-size:13px}
-select{background:var(--panel2);color:var(--text);border:1px solid var(--border);max-width:100%}
-button{background:var(--accent);color:white;font-weight:700;border:0;cursor:pointer;transition:filter .15s,transform .15s}
-button:hover{filter:brightness(1.12)}button:active{transform:translateY(1px)}
-button:disabled{opacity:.6;cursor:wait}
-button.secondary{background:#263b5c}button.subtle{background:#202c40;border:1px solid var(--border)}
-button:focus-visible,select:focus-visible,.CodeMirror-focused{outline:2px solid var(--accent);outline-offset:3px}
+select{
+ background:var(--panel2);color:var(--text);
+ border:1px solid var(--border);max-width:100%;
+}
+button{
+ background:var(--accent);color:white;font-weight:700;
+ border:0;cursor:pointer;transition:filter .15s,transform .15s;
+}
+button:hover{filter:brightness(1.12)}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.secondary{background:#263b5c}
+button.subtle{background:#202c40;border:1px solid var(--border)}
+button.danger{background:#6b293a}
+button:focus-visible,select:focus-visible,.CodeMirror-focused{
+ outline:2px solid var(--accent);outline-offset:3px;
+}
 .editor-wrap{background:#0b1220;min-height:390px}
-.CodeMirror{height:430px;font-family:"SFMono-Regular",Consolas,monospace;font-size:13px;line-height:1.7;padding-top:12px}
-.CodeMirror-gutters{border-right:1px solid #26344a}.CodeMirror-linenumber{color:#64748b}
-.editor-footer{padding:12px 18px;color:var(--muted);font-size:11px;display:flex;justify-content:space-between;border-top:1px solid var(--border)}
-.editor-controls{display:flex;flex-wrap:wrap;gap:8px;padding:10px 17px;border-top:1px solid var(--border)}
-.results{padding:20px;min-height:390px}.result-icon{font-size:30px;margin-bottom:15px}
-.results h3{font-size:17px;margin-bottom:9px}.results p{color:var(--muted);font-size:13px;line-height:1.7}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:9px}
-.stat{padding:12px;border:1px solid #64748b55;border-radius:9px;background:#0e1727}
-.stat strong{display:block;font-size:23px}.stat span{font-size:11px;color:var(--muted)}
+.CodeMirror{
+ height:470px;font-family:"SFMono-Regular",Consolas,monospace;
+ font-size:13px;line-height:1.7;padding-top:12px;
+}
+.CodeMirror-gutters{border-right:1px solid #26344a}
+.CodeMirror-linenumber{color:#64748b}
+.editor-footer{
+ padding:12px 18px;color:var(--muted);font-size:11px;
+ display:flex;justify-content:space-between;border-top:1px solid var(--border);
+}
+.editor-controls{
+ display:flex;flex-wrap:wrap;gap:8px;padding:10px 17px;
+ border-top:1px solid var(--border);
+}
+.results{padding:20px;min-height:390px}
+.result-icon{font-size:30px;margin-bottom:15px}
+.results h3{font-size:17px;margin-bottom:9px}
+.results p{color:var(--muted);font-size:13px;line-height:1.7}
+.stats{
+ display:grid;grid-template-columns:repeat(auto-fit,minmax(85px,1fr));
+ gap:9px;
+}
+.stat{
+ padding:12px;border:1px solid #64748b55;
+ border-radius:9px;background:#0e1727;
+}
+.stat strong{display:block;font-size:23px}
+.stat span{font-size:11px;color:var(--muted)}
 .result-controls{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .issue-list{display:grid;gap:9px}
-.issue{width:100%;text-align:left;padding:13px;border:1px solid var(--border);border-radius:9px;background:var(--panel2);color:var(--text);display:block}
-.issue-title{font-weight:750;font-size:13px}.issue-meta{font-size:10px;color:var(--muted);margin:5px 0}
-.issue-copy{font-size:12px;color:#c7d2e5;line-height:1.55}.issue-suggestion{font-size:12px;color:#a9c0ff;line-height:1.55;margin-top:6px}
-.severity-error{border-left:3px solid var(--red)}.severity-warning{border-left:3px solid var(--amber)}
-.empty{padding:15px;border:1px dashed var(--border);border-radius:9px;color:var(--muted);font-size:13px}
+.issue{
+ width:100%;text-align:left;padding:13px;
+ border:1px solid var(--border);border-radius:9px;
+ background:var(--panel2);color:var(--text);display:block;
+}
+.issue-title{font-weight:750;font-size:13px}
+.issue-meta{font-size:10px;color:var(--muted);margin:5px 0}
+.issue-copy{font-size:12px;color:#c7d2e5;line-height:1.55}
+.issue-suggestion{font-size:12px;color:#a9c0ff;line-height:1.55;margin-top:6px}
+.severity-error{border-left:3px solid var(--red)}
+.severity-warning{border-left:3px solid var(--amber)}
+.severity-info{border-left:3px solid var(--accent)}
+.empty{
+ padding:15px;border:1px dashed var(--border);
+ border-radius:9px;color:var(--muted);font-size:13px;
+}
 .note{font-size:11px!important;color:var(--muted)!important;margin-top:3px}
-.fixbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid #526b9b66;background:#111e34;border-radius:9px}
+.fixbar{
+ display:grid;gap:10px;padding:13px;
+ border:1px solid #526b9b66;background:#111e34;border-radius:9px;
+}
 .fixbar p{font-size:12px!important}
+.fix-list{display:grid;gap:6px}
+.fix-item{
+ font-size:11px;color:#c7d2e5;padding:8px;
+ background:#0e1727;border-radius:6px;
+}
+.section-heading{font-size:12px;color:var(--muted);margin:7px 0}
+.report-meta{font-size:11px;color:var(--muted)}
 footer{text-align:center;padding:35px 15px;color:var(--muted);font-size:11px}
-@media(max-width:850px){main{margin-top:38px}.workspace{grid-template-columns:1fr}header{padding:0 20px}.results{min-height:250px}}
-@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+@media(max-width:850px){
+ main{margin-top:35px}
+ .workspace{grid-template-columns:1fr}
+ header{padding:0 20px}
+ .results{min-height:250px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}
+}
 </style>
 </head>
+
 <body>
-<header><div class="logo">Dev<span>Fix</span></div><div class="status" id="appStatus">● Editor online</div></header>
+<header>
+ <div class="logo">Dev<span>Fix</span></div>
+ <div class="status" id="appStatus">● Editor online</div>
+</header>
+
 <main>
 <section class="hero">
-<div class="eyebrow">DEVELOPER DIAGNOSTICS</div>
-<h1>Find the problem.<br>Fix the code.</h1>
-<p>Analyze code structure, spot common quality and security risks, and get actionable suggestions in one workspace.</p>
+ <div class="eyebrow">ADVANCED DEVELOPER DIAGNOSTICS</div>
+ <h1>Find the problem.<br>Fix the code.</h1>
+ <p>Analyze code structure, detect suspicious patterns, identify quality and security risks, and review suggested fixes in one workspace.</p>
 </section>
+
 <section class="workspace">
 <div class="panel">
-<div class="panel-header"><h2>Code Editor</h2><span>DEVFIX WORKSPACE</span></div>
-<div class="toolbar">
-<select id="language" aria-label="Programming language">
-<option value="python">Python</option><option value="javascript">JavaScript</option><option value="typescript">TypeScript</option><option value="lua">Lua</option><option value="java">Java</option><option value="c">C</option><option value="cpp">C++</option><option value="csharp">C#</option><option value="go">Go</option><option value="rust">Rust</option>
-</select>
-<button id="analyzeButton">Analyze Code</button>
+ <div class="panel-header">
+  <h2>Code Editor</h2>
+  <span>DEVFIX WORKSPACE</span>
+ </div>
+
+ <div class="toolbar">
+  <select id="language" aria-label="Programming language">
+   <option value="python">Python</option>
+   <option value="javascript">JavaScript</option>
+   <option value="typescript">TypeScript</option>
+   <option value="lua">Lua</option>
+   <option value="java">Java</option>
+   <option value="c">C</option>
+   <option value="cpp">C++</option>
+   <option value="csharp">C#</option>
+   <option value="go">Go</option>
+   <option value="rust">Rust</option>
+  </select>
+  <button id="analyzeButton">Analyze Code</button>
+ </div>
+
+ <div class="editor-wrap">
+  <textarea id="code" aria-label="Code editor"></textarea>
+ </div>
+
+ <div class="editor-footer">
+  <span id="lineCount">1 line</span>
+  <span id="editorLanguage">Python</span>
+ </div>
+
+ <div class="editor-controls">
+  <button class="subtle" id="clearButton">Clear editor</button>
+  <button class="subtle" id="sampleButton">Restore sample</button>
+ </div>
 </div>
-<div class="editor-wrap"><textarea id="code" aria-label="Code editor"></textarea></div>
-<div class="editor-footer"><span id="lineCount">1 line</span><span id="editorLanguage">Python</span></div>
-<div class="editor-controls">
-<button class="subtle" id="clearButton">Clear editor</button>
-<button class="subtle" id="sampleButton">Restore sample</button>
-</div>
-</div>
+
 <div class="panel">
-<div class="panel-header"><h2>Analysis Results</h2><span>DIAGNOSTICS</span></div>
-<div class="results" id="results"><div class="result-icon">⌘</div><h3>Ready to analyze</h3><p>Enter your code and run an analysis to see diagnostic results.</p></div>
+ <div class="panel-header">
+  <h2>Analysis Results</h2>
+  <span>DIAGNOSTICS</span>
+ </div>
+ <div class="results" id="results">
+  <div class="result-icon">⌘</div>
+  <h3>Ready to analyze</h3>
+  <p>Enter your code and run an analysis to see diagnostic results.</p>
+ </div>
 </div>
 </section>
 </main>
-<footer>DevFix © 2026 · Built for developers</footer>
+
+<footer>DevFix © 2026 · Advanced code diagnostics</footer>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/javascript/javascript.min.js"></script>
@@ -95,191 +219,1128 @@ footer{text-align:center;padding:35px 15px;color:var(--muted);font-size:11px}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/clike/clike.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/go/go.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/rust/rust.min.js"></script>
+
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const languageSelect=$("language"),results=$("results"),lineCount=$("lineCount"),editorLanguage=$("editorLanguage"),analyzeButton=$("analyzeButton");
-const modes={python:"python",javascript:"javascript",typescript:{name:"javascript",typescript:true},lua:"lua",java:"text/x-java",c:"text/x-csrc",cpp:"text/x-c++src",csharp:"text/x-csharp",go:"go",rust:"rust"};
-const names={python:"Python",javascript:"JavaScript",typescript:"TypeScript",lua:"Lua",java:"Java",c:"C",cpp:"C++",csharp:"C#",go:"Go",rust:"Rust"};
-const sample=`# DevFix sample
+
+const $ = id => document.getElementById(id);
+
+const languageSelect = $("language");
+const results = $("results");
+const lineCount = $("lineCount");
+const editorLanguage = $("editorLanguage");
+const analyzeButton = $("analyzeButton");
+
+const names = {
+ python:"Python",javascript:"JavaScript",typescript:"TypeScript",
+ lua:"Lua",java:"Java",c:"C",cpp:"C++",csharp:"C#",go:"Go",rust:"Rust"
+};
+
+const modes = {
+ python:"python",
+ javascript:"javascript",
+ typescript:{name:"javascript",typescript:true},
+ lua:"lua",
+ java:"text/x-java",
+ c:"text/x-csrc",
+ cpp:"text/x-c++src",
+ csharp:"text/x-csharp",
+ go:"go",
+ rust:"rust"
+};
+
+const sample = `# DevFix sample
+
 def greet(name):
     print("Hello, " + name)
     return name
 
 greet("world")
 `;
+
 let editor;
-if(typeof CodeMirror!=="undefined"){
- editor=CodeMirror.fromTextArea($("code"),{mode:"python",theme:"material-darker",lineNumbers:true,lineWrapping:true,indentUnit:4,tabSize:4,indentWithTabs:false,matchBrackets:true,extraKeys:{Tab:cm=>cm.replaceSelection(" ".repeat(cm.getOption("indentUnit")))}});
-}else{
- const el=$("code");el.style.cssText="display:block;width:100%;min-height:430px;background:#0b1220;color:#d8e5ff;padding:20px";
- editor={getValue:()=>el.value,setValue:v=>{el.value=v},lineCount:()=>el.value.split("\n").length,setOption:()=>{},setCursor:()=>{},focus:()=>el.focus(),on:(ev,fn)=>el.addEventListener("input",fn)};
- $("appStatus").textContent="● Basic editor mode";
+
+if (typeof CodeMirror !== "undefined") {
+ editor = CodeMirror.fromTextArea($("code"), {
+  mode:"python",
+  theme:"material-darker",
+  lineNumbers:true,
+  lineWrapping:true,
+  indentUnit:4,
+  tabSize:4,
+  matchBrackets:true,
+  extraKeys:{
+   Tab:cm=>cm.replaceSelection(" ".repeat(cm.getOption("indentUnit")))
+  }
+ });
+} else {
+ const el = $("code");
+ el.style.cssText = "display:block;width:100%;min-height:470px;background:#0b1220;color:#d8e5ff;padding:20px;font-family:monospace";
+ editor = {
+  getValue:()=>el.value,
+  setValue:v=>{el.value=v;el.dispatchEvent(new Event("input"))},
+  lineCount:()=>el.value.split("\n").length,
+  setOption:()=>{},
+  setCursor:()=>{},
+  focus:()=>el.focus(),
+  on:(ev,fn)=>el.addEventListener("input",fn)
+ };
+ $("appStatus").textContent = "● Basic editor mode";
 }
+
 editor.setValue(sample);
-let lastIssues=[],activeFilter="all",lastAnalysisCode="";
-function updateEditorInfo(){const n=editor.lineCount();lineCount.textContent=n+(n===1?" line":" lines")}
-editor.on("change",updateEditorInfo);updateEditorInfo();
-languageSelect.addEventListener("change",()=>{editor.setOption("mode",modes[languageSelect.value]);editorLanguage.textContent=names[languageSelect.value]});
-function addIssue(out,line,title,explanation,suggestion,severity="error",category="Syntax",fix=null){
- out.push({line:Math.max(1,line),title,explanation,suggestion,severity,category,fix});
+
+let lastIssues = [];
+let activeFilter = "all";
+let lastAnalysisCode = "";
+let lastAnalysisLanguage = "";
+
+function updateEditorInfo() {
+ const n = editor.lineCount();
+ lineCount.textContent = n + (n===1 ? " line" : " lines");
 }
-function analyzeStructure(code,language){
- const out=[],stack=[],pairs={")":"(","]":"[","}":"{"};
- let quote=null,quoteLine=1,escaped=false,line=1,lineComment=false,blockComment=false,blockLine=1;
- const hash=["python"],slash=["javascript","typescript","java","c","cpp","csharp","go","rust"];
- for(let i=0;i<code.length;i++){
-  const ch=code[i],next=code[i+1];
-  if(ch==="\n"){line++;lineComment=false;continue}
-  if(lineComment)continue;
-  if(blockComment){if(ch==="*"&&next==="/"){blockComment=false;i++}continue}
-  if(quote){if(escaped)escaped=false;else if(ch==="\\")escaped=true;else if(ch===quote)quote=null;continue}
-  if(hash.includes(language)&&ch==="#"){lineComment=true;continue}
-  if(language==="lua"&&ch==="-"&&next==="-"){lineComment=true;i++;continue}
-  if(slash.includes(language)&&ch==="/"&&next==="/"){lineComment=true;i++;continue}
-  if((slash.includes(language)||language==="lua")&&ch==="/"&&next==="*"){blockComment=true;blockLine=line;i++;continue}
-  if(ch==="'"||ch==='"'||(ch==="`"&&["javascript","typescript"].includes(language))){quote=ch;quoteLine=line;continue}
-  if("([{".includes(ch)){stack.push({char:ch,line});continue}
-  if(")]}".includes(ch)){
-   if(!stack.length){addIssue(out,line,`Unexpected '${ch}'`,"Closing bracket has no matching opener.",`Remove '${ch}' or add its matching opening bracket.`);continue}
+
+editor.on("change",updateEditorInfo);
+updateEditorInfo();
+
+languageSelect.addEventListener("change",()=>{
+ editor.setOption("mode",modes[languageSelect.value]);
+ editorLanguage.textContent = names[languageSelect.value];
+ $("appStatus").textContent = "● Language changed";
+});
+
+function addIssue(out,line,title,explanation,suggestion,severity="error",category="Syntax") {
+ out.push({
+  line:Math.max(1,line),
+  title,
+  explanation,
+  suggestion,
+  severity,
+  category
+ });
+}
+
+/* --------------------------------------------------
+   LANGUAGE-AWARE STRUCTURE SCANNER
+-------------------------------------------------- */
+
+function analyzeStructure(code,language) {
+ const out = [];
+ const stack = [];
+ const pairs = {")":"(","]":"[","}":"{"};
+
+ let quote = null;
+ let quoteLine = 1;
+ let escaped = false;
+ let line = 1;
+ let lineComment = false;
+ let blockComment = false;
+ let blockLine = 1;
+ let tripleQuote = false;
+
+ const hashLanguages = ["python"];
+ const slashLanguages = ["javascript","typescript","java","c","cpp","csharp","go","rust"];
+
+ for(let i=0;i<code.length;i++) {
+  const ch = code[i];
+  const next = code[i+1];
+  const third = code[i+2];
+
+  if(ch === "\n") {
+   line++;
+   lineComment = false;
+
+   if(quote && !tripleQuote && language!=="python" && ch!=="\\") {
+    quote = null;
+   }
+
+   continue;
+  }
+
+  if(lineComment) continue;
+
+  if(blockComment) {
+   if(ch==="*" && next==="/") {
+    blockComment=false;
+    i++;
+   }
+   continue;
+  }
+
+  if(quote) {
+   if(escaped) {
+    escaped=false;
+   } else if(ch==="\\") {
+    escaped=true;
+   } else if(tripleQuote && ch===quote && next===quote && third===quote) {
+    quote=null;
+    tripleQuote=false;
+    i+=2;
+   } else if(!tripleQuote && ch===quote) {
+    quote=null;
+   }
+   continue;
+  }
+
+  if(language==="python" && ch==="#") {
+   lineComment=true;
+   continue;
+  }
+
+  if(language==="lua" && ch==="-" && next==="-") {
+   lineComment=true;
+   i++;
+   continue;
+  }
+
+  if(slashLanguages.includes(language) && ch==="/" && next==="/") {
+   lineComment=true;
+   i++;
+   continue;
+  }
+
+  if((slashLanguages.includes(language)||language==="lua") && ch==="/" && next==="*") {
+   blockComment=true;
+   blockLine=line;
+   i++;
+   continue;
+  }
+
+  if(language==="python" && (code.slice(i,i+3)==="'''" || code.slice(i,i+3)==='"""')) {
+   quote=ch;
+   quoteLine=line;
+   tripleQuote=true;
+   i+=2;
+   continue;
+  }
+
+  if(ch==="'" || ch==='"' || (ch==="`" && ["javascript","typescript"].includes(language))) {
+   quote=ch;
+   quoteLine=line;
+   continue;
+  }
+
+  if("([{".includes(ch)) {
+   stack.push({char:ch,line});
+   continue;
+  }
+
+  if(")]}".includes(ch)) {
+   if(!stack.length) {
+    addIssue(out,line,`Unexpected '${ch}'`,
+     "Closing bracket has no matching opening bracket.",
+     `Remove '${ch}' or add its matching opening bracket.`);
+    continue;
+   }
+
    const opening=stack[stack.length-1];
-   if(opening.char!==pairs[ch]){addIssue(out,line,`Mismatched '${ch}'`,`Does not match '${opening.char}' opened on line ${opening.line}.`,"Check the bracket pair.");stack.pop()}else stack.pop();
+
+   if(opening.char!==pairs[ch]) {
+    addIssue(out,line,`Mismatched '${ch}'`,
+     `This does not match '${opening.char}' opened on line ${opening.line}.`,
+     "Check the bracket pair and surrounding expression.");
+    stack.pop();
+   } else {
+    stack.pop();
+   }
   }
  }
- if(quote)addIssue(out,quoteLine,"Unclosed string","A quotation mark was opened but not closed.",`Add the missing ${quote} quote.`);
- if(blockComment)addIssue(out,blockLine,"Unclosed block comment","A block comment was opened but not closed.","Add the closing */ marker.");
- for(const item of stack){const close={"(":")","[":"]","{":"}"}[item.char];addIssue(out,item.line,`Unclosed '${item.char}'`,"Opening bracket has no matching closing bracket.",`Add '${close}'.`)}
+
+ if(quote && !tripleQuote) {
+  addIssue(out,quoteLine,"Unclosed string",
+   "A quotation mark was opened but not closed.",
+   `Add the missing ${quote} quotation mark.`);
+ }
+
+ if(tripleQuote) {
+  addIssue(out,quoteLine,"Unclosed multiline string",
+   "A multiline string was opened but not closed.",
+   "Add the missing triple quotation marks.");
+ }
+
+ if(blockComment) {
+  addIssue(out,blockLine,"Unclosed block comment",
+   "A block comment was opened but not closed.",
+   "Add the closing */ marker.");
+ }
+
+ for(const item of stack) {
+  const close={"(":")","[":"]","{":"}"}[item.char];
+  addIssue(out,item.line,`Unclosed '${item.char}'`,
+   "Opening bracket has no matching closing bracket.",
+   `Add '${close}'.`);
+ }
+
  return out;
 }
-function analyzePython(code){
- const out=[],lines=code.split("\n"),blocks=[/^\s*(?:async\s+)?def\b/,/^\s*class\b/,/^\s*if\b/,/^\s*elif\b/,/^\s*else\s*$/, /^\s*for\b/,/^\s*while\b/,/^\s*try\s*$/, /^\s*except\b/,/^\s*finally\s*$/, /^\s*with\b/];
- lines.forEach((s,i)=>{const t=s.trim(),n=i+1;if(!t||t.startsWith("#"))return;
- if(blocks.some(p=>p.test(s))&&!t.endsWith(":")&&!t.endsWith("\\"))addIssue(out,n,"Possible missing colon","Python block statements normally end with a colon.","Add ':' to the end of the statement.");
- if(/^\s*(?:print|input|range|len)\s+[^(]/.test(s))addIssue(out,n,"Possible missing parentheses","This resembles a function call without parentheses.","Check whether the function call needs parentheses.");
- if(/^\s*(?:if|elif|while)\s+[^=]+=\\s*[^=]/.test(s))addIssue(out,n,"Possible assignment in condition","A single '=' assigns rather than compares.","Use '==' if you intended a comparison.","warning");
- if(/^\s*except\s*:/.test(s))addIssue(out,n,"Bare exception handler","Catches every exception and may hide errors.","Catch a specific exception type.","warning","Quality");
- if(/^\s*import\s*$/.test(s))addIssue(out,n,"Incomplete import","No module name follows import.","Add a module name.");
- if(/^\s*def\s+\w+\s*\([^)]*$/.test(s))addIssue(out,n,"Incomplete function parameters","Parameter list may not be closed.","Check the closing parenthesis.");
- if(/^\s*def\s+\w+\s*\([^)]*=\s*(?:\[\]|\{\}|set\(\))/.test(s))addIssue(out,n,"Mutable default argument","Mutable defaults are shared between calls.","Use None and create the value inside the function.","warning","Quality");
- if(/^\t+\S/.test(s)&&/^ +\S/.test(lines[i-1]||""))addIssue(out,n,"Mixed indentation","This block may mix tabs and spaces.","Use one indentation style consistently.","warning","Quality");
+
+/* --------------------------------------------------
+   PYTHON DIAGNOSTICS
+-------------------------------------------------- */
+
+function analyzePython(code) {
+ const out=[];
+ const lines=code.split("\n");
+
+ const blockPatterns=[
+  /^\s*(?:async\s+)?def\b/,
+  /^\s*class\b/,
+  /^\s*if\b/,
+  /^\s*elif\b/,
+  /^\s*else\s*$/,
+  /^\s*for\b/,
+  /^\s*while\b/,
+  /^\s*try\s*$/,
+  /^\s*except\b/,
+  /^\s*finally\s*$/,
+  /^\s*with\b/
+ ];
+
+ lines.forEach((s,i)=>{
+  const t=s.trim();
+  const n=i+1;
+
+  if(!t || t.startsWith("#")) return;
+
+  if(blockPatterns.some(p=>p.test(s)) &&
+     !t.endsWith(":") &&
+     !t.endsWith("\\")) {
+   addIssue(out,n,"Possible missing colon",
+    "Python block statements normally end with a colon.",
+    "Add ':' to the end of the statement.");
+  }
+
+  if(/^\s*(?:if|elif|while)\s+[^=!<>]=(?!=)\s*[^=]/.test(s)) {
+   addIssue(out,n,"Possible assignment in condition",
+    "A single '=' assigns a value rather than comparing two values.",
+    "Use '==' if you intended a comparison.");
+  }
+
+  if(/^\s*except\s*:/.test(s)) {
+   addIssue(out,n,"Bare exception handler",
+    "Catches every exception and may hide unexpected errors.",
+    "Catch a specific exception type.",
+    "warning","Quality");
+  }
+
+  if(/^\s*import\s*$/.test(s)) {
+   addIssue(out,n,"Incomplete import",
+    "No module name follows the import statement.",
+    "Add a module name.");
+  }
+
+  if(/^\s*def\s+\w+\s*\([^)]*$/.test(s)) {
+   addIssue(out,n,"Incomplete function parameters",
+    "The function parameter list may not be closed.",
+    "Check the closing parenthesis.");
+  }
+
+  if(/^\s*def\s+\w+\s*\([^)]*=\s*(?:\[\]|\{\}|set\(\))/.test(s)) {
+   addIssue(out,n,"Mutable default argument",
+    "Mutable default values can be shared between function calls.",
+    "Use None as the default and create the value inside the function.",
+    "warning","Quality");
+  }
+
+  if(/\b(?:print|input|range|len)\s+[^(]/.test(t)) {
+   addIssue(out,n,"Possible missing parentheses",
+    "This resembles a function call without parentheses.",
+    "Check whether the function call needs parentheses.",
+    "warning","Syntax");
+  }
+
+  if(/\bwhile\s+True\s*:/.test(t)) {
+   addIssue(out,n,"Potential infinite loop",
+    "This loop has a condition that remains true unless the loop exits internally.",
+    "Check for a reachable break statement or another exit condition.",
+    "warning","Quality");
+  }
+
+  if(/^\s*(?:password|secret|api_key|token)\s*=\s*["'][^"']+["']/i.test(s)) {
+   addIssue(out,n,"Possible hardcoded secret",
+    "A credential-like variable appears to contain a literal string.",
+    "Load secrets from a secure environment or secret manager.",
+    "warning","Security");
+  }
+
+  if(/\b(?:eval|exec)\s*\(/.test(t)) {
+   addIssue(out,n,"Dynamic code execution",
+    "eval or exec can execute dynamically supplied code.",
+    "Avoid executing untrusted strings as code.",
+    "warning","Security");
+  }
+
+  if(/\bpickle\.loads?\s*\(/.test(t)) {
+   addIssue(out,n,"Unsafe deserialization risk",
+    "Loading untrusted pickle data can execute malicious code.",
+    "Never deserialize pickle data from an untrusted source.",
+    "warning","Security");
+  }
+
+  if(/\bsubprocess\.(?:run|Popen|call)\s*\(/.test(t) &&
+     /shell\s*=\s*True/.test(t)) {
+   addIssue(out,n,"Shell command execution risk",
+    "shell=True with untrusted input can allow command injection.",
+    "Avoid shell=True or strictly validate command arguments.",
+    "warning","Security");
+  }
+
+  if(/\b(?:open|write)\s*\([^)]*(?:password|secret|token)/i.test(t)) {
+   addIssue(out,n,"Possible sensitive data written to file",
+    "The expression appears to write credential-related information.",
+    "Check whether the file should contain sensitive data.",
+    "warning","Security");
+  }
+
+  if(/\bexcept\s+Exception\s*:\s*pass\b/.test(t)) {
+   addIssue(out,n,"Silent exception handling",
+    "The code catches an exception and silently ignores it.",
+    "Log, handle, or re-raise the exception appropriately.",
+    "warning","Quality");
+  }
+
+  if(/^\s*assert\s+True\b/.test(s)) {
+   addIssue(out,n,"Ineffective assertion",
+    "This assertion will always pass.",
+    "Assert a meaningful condition.",
+    "warning","Quality");
+  }
+
+  if(/\bprint\s*\([^)]*\)\s*#?\s*$/.test(t) &&
+     /\b(?:password|secret|token|api_key)\b/i.test(t)) {
+   addIssue(out,n,"Possible secret exposure",
+    "A credential-like value may be printed.",
+    "Avoid printing credentials or sensitive values.",
+    "warning","Security");
+  }
+
+  if(/^\t+\S/.test(s) && /^ +\S/.test(lines[i-1]||"")) {
+   addIssue(out,n,"Mixed indentation",
+    "This line may mix tabs and spaces with nearby indentation.",
+    "Use one indentation style consistently.",
+    "warning","Quality");
+  }
  });
- return out;
-}
-function analyzeJavaScript(code,language){
- const out=[],lines=code.split("\n");
- if(language==="javascript"){try{new Function(code)}catch(e){addIssue(out,1,"JavaScript syntax error",e.message||"Invalid JavaScript syntax.","Review syntax, brackets, commas and keywords.")}}
- lines.forEach((s,i)=>{const t=s.trim(),n=i+1;if(!t||t.startsWith("//"))return;
- if(/\bconsole\.log\s+[^(]/.test(t))addIssue(out,n,"Possible missing parentheses","console.log appears not to be called as a function.","Use console.log(value).","warning");
- if(/\bvar\s+/.test(t))addIssue(out,n,"Use of var","var has function scope and can make code harder to maintain.","Consider let or const.","warning","Quality");
- if(/\beval\s*\(/.test(t))addIssue(out,n,"Dynamic code execution","eval executes a string as code.","Avoid eval and use safer alternatives.","warning","Security");
- if(/\bdocument\.write\s*\(/.test(t))addIssue(out,n,"document.write usage","Can overwrite page content and create security problems.","Use safer DOM manipulation.","warning","Security");
- if(/\.innerHTML\s*=/.test(t))addIssue(out,n,"Potential unsafe HTML insertion","Untrusted HTML can create cross-site scripting risks.","Use textContent for plain text or sanitize HTML.","warning","Security");
- if(/\bdebugger\s*;?/.test(t))addIssue(out,n,"Debugger statement","Can pause execution during development.","Remove it if no longer needed.","warning","Quality");
- if(/\b(?:localStorage|sessionStorage)\.setItem\s*\([^,]+,\s*(?:password|token|secret)\b/i.test(t))addIssue(out,n,"Sensitive data in browser storage","Browser storage is accessible to scripts on the same origin.","Avoid storing credentials or secrets in browser storage.","warning","Security");
- if(/\b(?:setTimeout|setInterval)\s*\(\s*["'`]/.test(t))addIssue(out,n,"String-based timer callback","String callbacks are evaluated as code.","Pass a function instead.","warning","Quality");
+
+ // Basic suspicious division checks.
+ lines.forEach((s,i)=>{
+  if(/\/\s*0(?:\.0*)?\b/.test(s)) {
+   addIssue(out,i+1,"Possible division by zero",
+    "The expression appears to divide by a literal zero.",
+    "Check the divisor before performing division.");
+  }
  });
- return out;
-}
-function analyzeLanguagePatterns(code,language){
- const out=[];code.split("\n").forEach((s,i)=>{const t=s.trim(),n=i+1;if(!t)return;
- if(language==="lua"&&/\bloadstring\s*\(/.test(t))addIssue(out,n,"Dynamic code loading","loadstring compiles text into executable code.","Never compile untrusted strings.","warning","Security");
- if(["c","cpp"].includes(language)&&/\b(?:strcpy|strcat|sprintf|gets)\s*\(/.test(t))addIssue(out,n,"Potentially unsafe C string function","This function may not enforce destination buffer bounds.","Use bounds-aware alternatives and validate sizes.","warning","Security");
- if(language==="java"&&/\bRuntime\.getRuntime\s*\(\s*\)\.exec\s*\(/.test(t))addIssue(out,n,"External process execution","Untrusted command arguments can create security risks.","Avoid shell construction and validate arguments.","warning","Security");
- if(language==="csharp"&&/\bBinaryFormatter\b/.test(t))addIssue(out,n,"Legacy serialization API","BinaryFormatter is unsafe for untrusted data.","Use a safer serializer; never deserialize untrusted data.","warning","Security");
- if(language==="rust"&&/\bunsafe\s*\{/.test(t))addIssue(out,n,"Unsafe Rust block","This opts out of some compiler safety guarantees.","Keep it minimal and document its safety invariants.","warning","Security");
- if(language==="go"&&/\bhttp\.(?:Get|Post)\s*\(/.test(t))addIssue(out,n,"Review network timeout handling","Default convenience calls may not provide the timeout behavior your app needs.","Consider an http.Client with explicit timeouts.","warning","Quality");
+
+ // Simple string-plus-number heuristic.
+ lines.forEach((s,i)=>{
+  if(/["'][^"']*["']\s*\+\s*\w+/.test(s) &&
+     /\b(?:int|float)\b/.test(s)) {
+   addIssue(out,i+1,"Possible mixed-type concatenation",
+    "A string may be combined with a numeric value.",
+    "Convert the number to a string or use an f-string.",
+    "warning","Quality");
+  }
  });
+
  return out;
 }
-function analyzeCommon(code,language){
- const out=[],seen=new Map();code.split("\n").forEach((s,i)=>{const t=s.trim(),n=i+1;if(!t)return;
- if(t.length>120)addIssue(out,n,"Very long line","This line exceeds 120 characters.","Consider breaking it into smaller sections.","warning","Quality");
- if(/\b(TODO|FIXME)\b/.test(t))addIssue(out,n,"Unfinished code marker","This line contains a TODO or FIXME marker.","Review whether the task needs completion.","warning","Quality");
- if(!t.startsWith("//")&&!t.startsWith("#")&&t.length>8){if(seen.has(t))addIssue(out,n,"Repeated code line",`This line repeats line ${seen.get(t)}.`,"Check whether the repetition is intentional.","warning","Quality");else seen.set(t,n)}
- if(["java","c","cpp","csharp"].includes(language)&&/^\s*(?:if|for|while)\s+[^()]+$/.test(s))addIssue(out,n,"Check condition parentheses","Control statement may be missing parentheses.","Check that the condition is enclosed in parentheses.","warning");
- });return out;
+
+/* --------------------------------------------------
+   JAVASCRIPT AND TYPESCRIPT DIAGNOSTICS
+-------------------------------------------------- */
+
+function analyzeJavaScript(code,language) {
+ const out=[];
+ const lines=code.split("\n");
+
+ if(language==="javascript") {
+  try {
+   new Function(code);
+  } catch(e) {
+   addIssue(out,1,"JavaScript syntax error",
+    e.message || "Invalid JavaScript syntax.",
+    "Review syntax, brackets, commas and keywords.");
+  }
+ }
+
+ lines.forEach((s,i)=>{
+  const t=s.trim();
+  const n=i+1;
+  if(!t || t.startsWith("//")) return;
+
+  if(/\bvar\s+/.test(t)) {
+   addIssue(out,n,"Use of var",
+    "var has function scope and can make code harder to maintain.",
+    "Consider using let or const.",
+    "warning","Quality");
+  }
+
+  if(/\beval\s*\(/.test(t)) {
+   addIssue(out,n,"Dynamic code execution",
+    "eval executes a string as code.",
+    "Avoid eval and use safer alternatives.",
+    "warning","Security");
+  }
+
+  if(/\bdocument\.write\s*\(/.test(t)) {
+   addIssue(out,n,"document.write usage",
+    "document.write can overwrite page content and create security problems.",
+    "Use safer DOM manipulation methods.",
+    "warning","Security");
+  }
+
+  if(/\.innerHTML\s*=/.test(t)) {
+   addIssue(out,n,"Potential unsafe HTML insertion",
+    "Untrusted HTML inserted through innerHTML can create XSS risks.",
+    "Use textContent for plain text or sanitize HTML.",
+    "warning","Security");
+  }
+
+  if(/\bdebugger\s*;?/.test(t)) {
+   addIssue(out,n,"Debugger statement",
+    "A debugger statement can pause execution.",
+    "Remove it if it is no longer needed.",
+    "warning","Quality");
+  }
+
+  if(/\b(?:localStorage|sessionStorage)\.setItem\s*\(/.test(t) &&
+     /\b(?:password|token|secret|api_key)\b/i.test(t)) {
+   addIssue(out,n,"Sensitive data in browser storage",
+    "Browser storage is accessible to scripts running on the same origin.",
+    "Avoid storing credentials or secrets in browser storage.",
+    "warning","Security");
+  }
+
+  if(/\b(?:setTimeout|setInterval)\s*\(\s*["'`]/.test(t)) {
+   addIssue(out,n,"String-based timer callback",
+    "String callbacks are evaluated as code.",
+    "Pass a function instead.",
+    "warning","Quality");
+  }
+
+  if(/\bconsole\.log\s+[^(]/.test(t)) {
+   addIssue(out,n,"Possible missing parentheses",
+    "console.log appears not to be called as a function.",
+    "Use console.log(value).",
+    "warning","Syntax");
+  }
+
+  if(/\b(?:password|secret|api_key|token)\s*[:=]\s*["'][^"']+["']/i.test(t)) {
+   addIssue(out,n,"Possible hardcoded secret",
+    "A credential-like variable appears to contain a literal string.",
+    "Use a secure environment variable or secret manager.",
+    "warning","Security");
+  }
+
+  if(/\bfetch\s*\(/.test(t) && /http:\/\//i.test(t)) {
+   addIssue(out,n,"Unencrypted HTTP request",
+    "The request appears to use HTTP rather than HTTPS.",
+    "Use HTTPS when transmitting sensitive or important data.",
+    "warning","Security");
+  }
+
+  if(/\bnew\s+Function\s*\(/.test(t)) {
+   addIssue(out,n,"Dynamic function construction",
+    "The Function constructor dynamically compiles code.",
+    "Avoid compiling untrusted input.",
+    "warning","Security");
+  }
+
+  if(/\bJSON\.parse\s*\(/.test(t)) {
+   addIssue(out,n,"Review JSON parsing",
+    "Invalid JSON causes JSON.parse to throw an exception.",
+    "Consider handling parsing errors where input is untrusted.",
+    "info","Quality");
+  }
+ });
+
+ if(language==="typescript") {
+  lines.forEach((s,i)=>{
+   if(/\bany\b/.test(s)) {
+    addIssue(out,i+1,"Use of any type",
+     "The any type bypasses many TypeScript type checks.",
+     "Consider a more specific type or unknown.",
+     "warning","Quality");
+   }
+  });
+ }
+
+ return out;
 }
-function analyzePythonSecurity(code){
- const out=[];code.split("\n").forEach((s,i)=>{const t=s.trim(),n=i+1;if(!t||t.startsWith("#"))return;
- if(/\b(?:eval|exec)\s*\(/.test(t))addIssue(out,n,"Dynamic code execution","eval or exec can execute arbitrary code.","Avoid executing untrusted strings as code.","warning","Security");
- if(/\bpickle\.loads?\s*\(/.test(t))addIssue(out,n,"Unsafe deserialization risk","Loading untrusted pickle data can execute malicious code.","Never load pickle data from an untrusted source.","warning","Security");
- if(/\bsubprocess\.(?:run|Popen|call)\s*\(/.test(t)&&/shell\s*=\s*True/.test(t))addIssue(out,n,"Shell command execution risk","shell=True with untrusted input can allow command injection.","Avoid shell=True or strictly validate input.","warning","Security");
- });return out;
+
+/* --------------------------------------------------
+   OTHER LANGUAGE DIAGNOSTICS
+-------------------------------------------------- */
+
+function analyzeLanguagePatterns(code,language) {
+ const out=[];
+
+ code.split("\n").forEach((s,i)=>{
+  const t=s.trim();
+  const n=i+1;
+  if(!t) return;
+
+  if(language==="lua" && /\bloadstring\s*\(/.test(t)) {
+   addIssue(out,n,"Dynamic code loading",
+    "loadstring compiles text into executable code.",
+    "Never compile untrusted strings.",
+    "warning","Security");
+  }
+
+  if(["c","cpp"].includes(language) &&
+     /\b(?:strcpy|strcat|sprintf|gets)\s*\(/.test(t)) {
+   addIssue(out,n,"Potentially unsafe C string function",
+    "This function may not enforce destination buffer bounds.",
+    "Use bounds-aware alternatives and validate buffer sizes.",
+    "warning","Security");
+  }
+
+  if(["c","cpp"].includes(language) &&
+     /\b(?:system|popen)\s*\(/.test(t)) {
+   addIssue(out,n,"External command execution",
+    "This code may execute an external system command.",
+    "Avoid constructing shell commands from untrusted input.",
+    "warning","Security");
+  }
+
+  if(language==="java" &&
+     /\bRuntime\.getRuntime\s*\(\s*\)\.exec\s*\(/.test(t)) {
+   addIssue(out,n,"External process execution",
+    "Untrusted command arguments can create security risks.",
+    "Avoid shell construction and validate arguments.",
+    "warning","Security");
+  }
+
+  if(language==="java" &&
+     /\bnew\s+Random\s*\(/.test(t)) {
+   addIssue(out,n,"Non-cryptographic random generator",
+    "java.util.Random is not suitable for security-sensitive randomness.",
+    "Use SecureRandom when cryptographic randomness is required.",
+    "warning","Security");
+  }
+
+  if(language==="csharp" && /\bBinaryFormatter\b/.test(t)) {
+   addIssue(out,n,"Legacy serialization API",
+    "BinaryFormatter is unsafe for untrusted data.",
+    "Use a safer serializer and never deserialize untrusted data.",
+    "warning","Security");
+  }
+
+  if(language==="csharp" && /\bProcess\.Start\s*\(/.test(t)) {
+   addIssue(out,n,"External process execution",
+    "Starting processes with untrusted input can create security risks.",
+    "Validate arguments and avoid shell-based command construction.",
+    "warning","Security");
+  }
+
+  if(language==="rust" && /\bunsafe\s*\{/.test(t)) {
+   addIssue(out,n,"Unsafe Rust block",
+    "This opts out of some compiler safety guarantees.",
+    "Keep unsafe blocks minimal and document their safety invariants.",
+    "warning","Security");
+  }
+
+  if(language==="go" && /\bhttp\.(?:Get|Post)\s*\(/.test(t)) {
+   addIssue(out,n,"Review network timeout handling",
+    "Convenience HTTP calls may not provide the timeout behavior your app needs.",
+    "Consider an http.Client with explicit timeouts.",
+    "warning","Quality");
+  }
+
+  if(language==="go" && /\b(?:panic)\s*\(/.test(t)) {
+   addIssue(out,n,"Explicit panic",
+    "A panic terminates normal control flow unless recovered.",
+    "Check whether an error return would be more appropriate.",
+    "warning","Quality");
+  }
+ });
+
+ return out;
 }
-function buildDashboard(){
- results.replaceChildren();const root=document.createElement("div");root.style.display="grid";root.style.gap="13px";
- const heading=document.createElement("h3");heading.textContent="DevFix Analysis";root.append(heading);
- const stats=document.createElement("div");stats.className="stats";stats.id="devfixStats";root.append(stats);
- const controls=document.createElement("div");controls.className="result-controls";
- const filter=document.createElement("select");filter.id="devfixFilter";filter.setAttribute("aria-label","Filter diagnostics");
- [["all","All diagnostics"],["error","Errors"],["warning","Warnings"],["Security","Security"],["Quality","Quality"],["Syntax","Syntax"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;filter.append(o)});
- filter.value=activeFilter;filter.addEventListener("change",()=>{activeFilter=filter.value;renderIssues()});
- const copy=document.createElement("button");copy.className="secondary";copy.textContent="Copy report";copy.addEventListener("click",copyReport);
- const download=document.createElement("button");download.className="secondary";download.textContent="Download report";download.addEventListener("click",downloadReport);
- controls.append(filter,copy,download);root.append(controls);
- const fixbar=document.createElement("div");fixbar.className="fixbar";fixbar.id="fixbar";root.append(fixbar);
- const list=document.createElement("div");list.className="issue-list";list.id="devfixIssueList";root.append(list);
- const note=document.createElement("p");note.className="note";note.textContent="Static analysis only: findings are heuristic suggestions, not proof of a vulnerability or a complete compiler diagnosis. TypeScript and several compiled languages are not fully type-checked.";root.append(note);
+
+/* --------------------------------------------------
+   COMMON QUALITY CHECKS
+-------------------------------------------------- */
+
+function analyzeCommon(code,language) {
+ const out=[];
+ const seen=new Map();
+
+ code.split("\n").forEach((s,i)=>{
+  const t=s.trim();
+  const n=i+1;
+  if(!t) return;
+
+  if(t.length>120) {
+   addIssue(out,n,"Very long line",
+    "This line exceeds 120 characters.",
+    "Consider breaking it into smaller sections.",
+    "warning","Quality");
+  }
+
+  if(/\b(TODO|FIXME)\b/.test(t)) {
+   addIssue(out,n,"Unfinished code marker",
+    "This line contains a TODO or FIXME marker.",
+    "Review whether this task needs completion.",
+    "warning","Quality");
+  }
+
+  if(!t.startsWith("//") && !t.startsWith("#") && t.length>8) {
+   if(seen.has(t)) {
+    addIssue(out,n,"Repeated code line",
+     `This line repeats line ${seen.get(t)}.`,
+     "Check whether the repetition is intentional.",
+     "warning","Quality");
+   } else {
+    seen.set(t,n);
+   }
+  }
+
+  if(["java","c","cpp","csharp"].includes(language) &&
+     /^\s*(?:if|for|while)\s+[^()]+$/.test(s)) {
+   addIssue(out,n,"Check condition parentheses",
+    "Control statement may be missing parentheses.",
+    "Check that the condition is enclosed in parentheses.",
+    "warning","Syntax");
+  }
+ });
+
+ return out;
+}
+
+/* --------------------------------------------------
+   RESULT DASHBOARD
+-------------------------------------------------- */
+
+function buildDashboard() {
+ results.replaceChildren();
+
+ const root=document.createElement("div");
+ root.style.display="grid";
+ root.style.gap="13px";
+
+ const heading=document.createElement("h3");
+ heading.textContent="DevFix Analysis";
+ root.append(heading);
+
+ const meta=document.createElement("div");
+ meta.className="report-meta";
+ meta.id="reportMeta";
+ root.append(meta);
+
+ const stats=document.createElement("div");
+ stats.className="stats";
+ stats.id="devfixStats";
+ root.append(stats);
+
+ const controls=document.createElement("div");
+ controls.className="result-controls";
+
+ const filter=document.createElement("select");
+ filter.id="devfixFilter";
+ filter.setAttribute("aria-label","Filter diagnostics");
+
+ [
+  ["all","All diagnostics"],
+  ["error","Errors"],
+  ["warning","Warnings"],
+  ["info","Information"],
+  ["Security","Security"],
+  ["Quality","Quality"],
+  ["Syntax","Syntax"]
+ ].forEach(([v,l])=>{
+  const o=document.createElement("option");
+  o.value=v;
+  o.textContent=l;
+  filter.append(o);
+ });
+
+ filter.value=activeFilter;
+ filter.addEventListener("change",()=>{
+  activeFilter=filter.value;
+  renderIssues();
+ });
+
+ const copy=document.createElement("button");
+ copy.className="secondary";
+ copy.textContent="Copy report";
+ copy.addEventListener("click",copyReport);
+
+ const download=document.createElement("button");
+ download.className="secondary";
+ download.textContent="Download report";
+ download.addEventListener("click",downloadReport);
+
+ controls.append(filter,copy,download);
+ root.append(controls);
+
+ const fixbar=document.createElement("div");
+ fixbar.className="fixbar";
+ fixbar.id="fixbar";
+ root.append(fixbar);
+
+ const list=document.createElement("div");
+ list.className="issue-list";
+ list.id="devfixIssueList";
+ root.append(list);
+
+ const note=document.createElement("p");
+ note.className="note";
+ note.textContent="Static analysis only. Findings are heuristic suggestions, not proof of a vulnerability or a complete compiler diagnosis. TypeScript and compiled languages are not fully type-checked.";
+ root.append(note);
+
  results.append(root);
 }
-function makeStat(label,value){const d=document.createElement("div");d.className="stat";const b=document.createElement("strong");b.textContent=value;const s=document.createElement("span");s.textContent=label;d.append(b,s);return d}
-function updateStats(){const el=$("devfixStats");if(!el)return;el.replaceChildren(makeStat("Total",lastIssues.length),makeStat("Errors",lastIssues.filter(x=>x.severity==="error").length),makeStat("Warnings",lastIssues.filter(x=>x.severity==="warning").length),makeStat("Security",lastIssues.filter(x=>x.category==="Security").length),makeStat("Quality",lastIssues.filter(x=>x.category==="Quality").length))}
-function renderIssues(){
- const list=$("devfixIssueList");if(!list)return;list.replaceChildren();
- const visible=lastIssues.filter(x=>activeFilter==="all"||x.severity===activeFilter||x.category===activeFilter);
- if(!visible.length){const p=document.createElement("div");p.className="empty";p.textContent=lastIssues.length?"No diagnostics in this category.":"No issues detected by the current checks.";list.append(p);return}
- visible.forEach(issue=>{const b=document.createElement("button");b.className=`issue severity-${issue.severity}`;const title=document.createElement("div");title.className="issue-title";title.textContent=`${issue.title} · Line ${issue.line}`;
- const meta=document.createElement("div");meta.className="issue-meta";meta.textContent=`${issue.severity.toUpperCase()} · ${issue.category}`;
- const desc=document.createElement("div");desc.className="issue-copy";desc.textContent=issue.explanation;
- const suggestion=document.createElement("div");suggestion.className="issue-suggestion";suggestion.textContent=`Suggested fix: ${issue.suggestion}`;
- b.append(title,meta,desc,suggestion);b.addEventListener("click",()=>{editor.setCursor({line:Math.max(0,issue.line-1),ch:0});editor.focus()});list.append(b)});
+
+function makeStat(label,value) {
+ const d=document.createElement("div");
+ d.className="stat";
+
+ const b=document.createElement("strong");
+ b.textContent=value;
+
+ const s=document.createElement("span");
+ s.textContent=label;
+
+ d.append(b,s);
+ return d;
 }
-function makeReport(){
- const lang=names[languageSelect.value];
- return ["DEVFIX DIAGNOSTIC REPORT",`Generated: ${new Date().toLocaleString()}`,`Language: ${lang}`,`Lines analyzed: ${editor.lineCount()}`,`Total findings: ${lastIssues.length}`,"",...lastIssues.map(x=>`[${x.severity.toUpperCase()}] [${x.category}] Line ${x.line}: ${x.title}\n${x.explanation}\nSuggested fix: ${x.suggestion}`),"","Note: DevFix uses static heuristics. Findings are suggestions, not proof of a vulnerability or a complete compiler diagnosis."].join("\n\n");
+
+function updateStats() {
+ const el=$("devfixStats");
+ if(!el) return;
+
+ el.replaceChildren(
+  makeStat("Total",lastIssues.length),
+  makeStat("Errors",lastIssues.filter(x=>x.severity==="error").length),
+  makeStat("Warnings",lastIssues.filter(x=>x.severity==="warning").length),
+  makeStat("Security",lastIssues.filter(x=>x.category==="Security").length),
+  makeStat("Quality",lastIssues.filter(x=>x.category==="Quality").length)
+ );
+
+ const meta=$("reportMeta");
+ if(meta) {
+  meta.textContent=`${names[lastAnalysisLanguage]} · ${lastAnalysisCode.split("\n").length} lines analyzed`;
+ }
 }
-async function copyReport(){
- const report=makeReport();try{await navigator.clipboard.writeText(report);$("appStatus").textContent="● Report copied"}catch{const area=document.createElement("textarea");area.value=report;document.body.append(area);area.select();const ok=document.execCommand("copy");area.remove();$("appStatus").textContent=ok?"● Report copied":"● Copy unavailable"}
+
+function renderIssues() {
+ const list=$("devfixIssueList");
+ if(!list) return;
+
+ list.replaceChildren();
+
+ const visible=lastIssues.filter(x=>
+  activeFilter==="all" ||
+  x.severity===activeFilter ||
+  x.category===activeFilter
+ );
+
+ if(!visible.length) {
+  const p=document.createElement("div");
+  p.className="empty";
+  p.textContent=lastIssues.length
+   ?"No diagnostics in this category."
+   :"No issues detected by the current checks.";
+  list.append(p);
+  return;
+ }
+
+ visible.forEach(issue=>{
+  const b=document.createElement("button");
+  b.className=`issue severity-${issue.severity}`;
+  b.type="button";
+
+  const title=document.createElement("div");
+  title.className="issue-title";
+  title.textContent=`${issue.title} · Line ${issue.line}`;
+
+  const meta=document.createElement("div");
+  meta.className="issue-meta";
+  meta.textContent=`${issue.severity.toUpperCase()} · ${issue.category}`;
+
+  const desc=document.createElement("div");
+  desc.className="issue-copy";
+  desc.textContent=issue.explanation;
+
+  const suggestion=document.createElement("div");
+  suggestion.className="issue-suggestion";
+  suggestion.textContent=`Suggested fix: ${issue.suggestion}`;
+
+  b.append(title,meta,desc,suggestion);
+
+  b.addEventListener("click",()=>{
+   if(typeof editor.setCursor==="function") {
+    editor.setCursor({line:Math.max(0,issue.line-1),ch:0});
+   }
+   editor.focus();
+  });
+
+  list.append(b);
+ });
 }
-function downloadReport(){
- const blob=new Blob([makeReport()],{type:"text/plain;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
- a.href=url;a.download=`devfix-report-${languageSelect.value}-${new Date().toISOString().slice(0,10)}.txt`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$("appStatus").textContent="● Report downloaded";
+
+/* --------------------------------------------------
+   REPORTS
+-------------------------------------------------- */
+
+function makeReport() {
+ return [
+  "DEVFIX DIAGNOSTIC REPORT",
+  `Generated: ${new Date().toLocaleString()}`,
+  `Language: ${names[lastAnalysisLanguage]}`,
+  `Lines analyzed: ${lastAnalysisCode.split("\n").length}`,
+  `Total findings: ${lastIssues.length}`,
+  `Errors: ${lastIssues.filter(x=>x.severity==="error").length}`,
+  `Warnings: ${lastIssues.filter(x=>x.severity==="warning").length}`,
+  "",
+  ...lastIssues.map(x=>
+   `[${x.severity.toUpperCase()}] [${x.category}] Line ${x.line}: ${x.title}\n${x.explanation}\nSuggested fix: ${x.suggestion}`
+  ),
+  "",
+  "ANALYZED CODE",
+  lastAnalysisCode,
+  "",
+  "Note: DevFix uses static heuristics. Findings are suggestions, not proof of a vulnerability or a complete compiler diagnosis."
+ ].join("\n\n");
 }
-// Final feature: conservative, opt-in quick fixes. Only unambiguous formatting edits are automated.
-function getSafeFixes(code,language){
- const lines=code.split("\n"),fixes=[];
- if(language==="python")lines.forEach((line,i)=>{if(/^\s*(?:if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(line.trim())&&!line.trimEnd().endsWith(":")&&!line.trimEnd().endsWith("\\"))fixes.push({line:i+1,from:line,to:line.trimEnd()+":" ,reason:"Add a likely missing Python block colon"})});
- if(["javascript","typescript","java","c","cpp","csharp","go","rust"].includes(language))lines.forEach((line,i)=>{if(/[ \t]+$/.test(line))fixes.push({line:i+1,from:line,to:line.replace(/[ \t]+$/,""),reason:"Remove trailing whitespace"})});
+
+async function copyReport() {
+ const report=makeReport();
+
+ try {
+  await navigator.clipboard.writeText(report);
+  $("appStatus").textContent="● Report copied";
+ } catch {
+  const area=document.createElement("textarea");
+  area.value=report;
+  document.body.append(area);
+  area.select();
+
+  let ok=false;
+  try {
+   ok=document.execCommand("copy");
+  } catch {}
+
+  area.remove();
+  $("appStatus").textContent=ok?"● Report copied":"● Copy unavailable";
+ }
+}
+
+function downloadReport() {
+ const blob=new Blob([makeReport()],{type:"text/plain;charset=utf-8"});
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement("a");
+
+ a.href=url;
+ a.download=`devfix-report-${lastAnalysisLanguage}-${new Date().toISOString().slice(0,10)}.txt`;
+
+ document.body.append(a);
+ a.click();
+ a.remove();
+
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+ $("appStatus").textContent="● Report downloaded";
+}
+
+/* --------------------------------------------------
+   CONSERVATIVE AUTOMATIC FIXES
+-------------------------------------------------- */
+
+function getSafeFixes(code,language) {
+ const lines=code.split("\n");
+ const fixes=[];
+
+ if(language==="python") {
+  lines.forEach((line,i)=>{
+   const trimmed=line.trim();
+
+   const isBlock=/^(?:if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(trimmed);
+
+   const hasInlineComment=/#/.test(trimmed);
+   const alreadyHasColon=trimmed.endsWith(":");
+   const isContinuation=trimmed.endsWith("\\");
+
+   if(isBlock && !hasInlineComment && !alreadyHasColon && !isContinuation) {
+    fixes.push({
+     line:i+1,
+     from:line,
+     to:line.trimEnd()+":",
+     reason:"Add a likely missing Python block colon"
+    });
+   }
+  });
+ }
+
+ if(["javascript","typescript","java","c","cpp","csharp","go","rust","lua"].includes(language)) {
+  lines.forEach((line,i)=>{
+   if(/[ \t]+$/.test(line)) {
+    fixes.push({
+     line:i+1,
+     from:line,
+     to:line.replace(/[ \t]+$/,""),
+     reason:"Remove trailing whitespace"
+    });
+   }
+  });
+ }
+
  return fixes;
 }
-function renderFixbar(code,language){
- const bar=$("fixbar");if(!bar)return;bar.replaceChildren();const fixes=getSafeFixes(code,language);
- const text=document.createElement("p");text.textContent=fixes.length?`${fixes.length} conservative quick fix${fixes.length===1?"":"es"} available. Review before applying.`:"No automatic quick fixes suggested.";
- const button=document.createElement("button");button.textContent="Apply safe fixes";button.disabled=!fixes.length;button.addEventListener("click",()=>{
+
+function renderFixbar(code,language) {
+ const bar=$("fixbar");
+ if(!bar) return;
+
+ bar.replaceChildren();
+
+ const fixes=getSafeFixes(code,language);
+
+ const text=document.createElement("p");
+ text.textContent=fixes.length
+  ?`${fixes.length} conservative quick fix${fixes.length===1?"":"es"} available. Review the changes before applying.`
+  :"No automatic quick fixes suggested.";
+
+ bar.append(text);
+
+ if(fixes.length) {
+  const list=document.createElement("div");
+  list.className="fix-list";
+
+  fixes.forEach(f=>{
+   const item=document.createElement("div");
+   item.className="fix-item";
+   item.textContent=`Line ${f.line}: ${f.reason}`;
+   list.append(item);
+  });
+
+  bar.append(list);
+ }
+
+ const button=document.createElement("button");
+ button.textContent="Apply safe fixes";
+ button.disabled=!fixes.length;
+
+ button.addEventListener("click",()=>{
   const current=editor.getValue().split("\n");
-  fixes.slice().sort((a,b)=>b.line-a.line).forEach(f=>{if(current[f.line-1]===f.from)current[f.line-1]=f.to});
-  editor.setValue(current.join("\n"));$("appStatus").textContent="● Safe fixes applied";analyzeCode();
+
+  fixes.slice().sort((a,b)=>b.line-a.line).forEach(f=>{
+   if(current[f.line-1]===f.from) {
+    current[f.line-1]=f.to;
+   }
+  });
+
+  editor.setValue(current.join("\n"));
+  $("appStatus").textContent="● Safe fixes applied";
+
+  analyzeCode();
  });
- bar.append(text,button);
+
+ bar.append(button);
 }
-function analyzeCode(){
- const code=editor.getValue(),language=languageSelect.value;
- if(!code.trim()){results.textContent="Paste some code before running an analysis.";return}
- analyzeButton.disabled=true;analyzeButton.textContent="Analyzing…";
- try{
-  const issues=analyzeStructure(code,language);
-  if(language==="python")issues.push(...analyzePython(code),...analyzePythonSecurity(code));
-  if(language==="javascript"||language==="typescript")issues.push(...analyzeJavaScript(code,language));
-  issues.push(...analyzeLanguagePatterns(code,language),...analyzeCommon(code,language));
-  const seen=new Set();lastIssues=issues.filter(x=>{const k=[x.line,x.title,x.explanation].join("|");if(seen.has(k))return false;seen.add(k);return true});
-  lastAnalysisCode=code;activeFilter="all";buildDashboard();updateStats();renderIssues();renderFixbar(code,language);
+
+/* --------------------------------------------------
+   MAIN ANALYSIS ENGINE
+-------------------------------------------------- */
+
+function analyzeCode() {
+ const code=editor.getValue();
+ const language=languageSelect.value;
+
+ if(!code.trim()) {
+  results.textContent="Paste some code before running an analysis.";
+  return;
+ }
+
+ analyzeButton.disabled=true;
+ analyzeButton.textContent="Analyzing…";
+
+ try {
+  let issues=[];
+
+  issues.push(...analyzeStructure(code,language));
+
+  if(language==="python") {
+   issues.push(...analyzePython(code));
+  }
+
+  if(language==="javascript" || language==="typescript") {
+   issues.push(...analyzeJavaScript(code,language));
+  }
+
+  issues.push(...analyzeLanguagePatterns(code,language));
+  issues.push(...analyzeCommon(code,language));
+
+  // Remove exact duplicate diagnostics.
+  const seen=new Set();
+
+  lastIssues=issues.filter(x=>{
+   const key=[x.line,x.title,x.explanation].join("|");
+
+   if(seen.has(key)) return false;
+
+   seen.add(key);
+   return true;
+  });
+
+  lastAnalysisCode=code;
+  lastAnalysisLanguage=language;
+  activeFilter="all";
+
+  buildDashboard();
+  updateStats();
+  renderIssues();
+  renderFixbar(code,language);
+
   $("appStatus").textContent=`● Analysis complete · ${lastIssues.length} finding(s)`;
- }catch(error){results.textContent=`Analysis could not complete: ${error.message}`;$("appStatus").textContent="● Analysis error"}
- finally{analyzeButton.disabled=false;analyzeButton.textContent="Analyze Code"}
+
+ } catch(error) {
+  results.textContent=`Analysis could not complete: ${error.message}`;
+  $("appStatus").textContent="● Analysis error";
+  console.error("DevFix analysis error:",error);
+ } finally {
+  analyzeButton.disabled=false;
+  analyzeButton.textContent="Analyze Code";
+ }
 }
+
+/* --------------------------------------------------
+   EDITOR CONTROLS
+-------------------------------------------------- */
+
 analyzeButton.addEventListener("click",analyzeCode);
-$("clearButton").addEventListener("click",()=>{editor.setValue("");lastIssues=[];results.innerHTML='<div class="result-icon">⌘</div><h3>Editor cleared</h3><p>Paste code and run an analysis when ready.</p>';$("appStatus").textContent="● Editor cleared"});
-$("sampleButton").addEventListener("click",()=>{languageSelect.value="python";editor.setOption("mode",modes.python);editorLanguage.textContent="Python";editor.setValue(sample);results.innerHTML='<div class="result-icon">⌘</div><h3>Sample restored</h3><p>Run analysis to inspect the sample.</p>';$("appStatus").textContent="● Sample loaded"});
+
+$("clearButton").addEventListener("click",()=>{
+ editor.setValue("");
+ lastIssues=[];
+ lastAnalysisCode="";
+ lastAnalysisLanguage="";
+ results.innerHTML='<div class="result-icon">⌘</div><h3>Editor cleared</h3><p>Paste code and run an analysis when ready.</p>';
+ $("appStatus").textContent="● Editor cleared";
+});
+
+$("sampleButton").addEventListener("click",()=>{
+ languageSelect.value="python";
+ editor.setOption("mode",modes.python);
+ editorLanguage.textContent="Python";
+ editor.setValue(sample);
+
+ lastIssues=[];
+ lastAnalysisCode="";
+ lastAnalysisLanguage="";
+
+ results.innerHTML='<div class="result-icon">⌘</div><h3>Sample restored</h3><p>Run analysis to inspect the sample.</p>';
+ $("appStatus").textContent="● Sample loaded";
+});
+
+// Keyboard shortcut: Ctrl/Cmd + Enter to analyze.
+document.addEventListener("keydown",event=>{
+ if((event.ctrlKey||event.metaKey) && event.key==="Enter") {
+  event.preventDefault();
+  analyzeCode();
+ }
+});
+
 </script>
 </body>
 </html>
