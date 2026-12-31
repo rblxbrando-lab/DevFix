@@ -930,16 +930,6 @@ function analyzePython(code) {
      "error","Runtime");
    }
   }
-
-    // Avoid duplicate findings for the same line.
-    if(out.some(x=>x.line===n && x.title==="Possibly undefined variable")) continue;
-
-    add(n,"Possibly undefined variable",
-     `'${name}' is used in this print expression but no matching definition was found.`,
-     `Define '${name}' before using it, or check its spelling.`,
-     "error","Runtime");
-   }
-  }
  });
 
  // Unused import heuristic.
