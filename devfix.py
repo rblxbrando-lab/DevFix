@@ -1,5 +1,5 @@
 import sys
-import re
+import ast
 from pathlib import Path
 
 SUPPORTED = {
@@ -15,20 +15,94 @@ SUPPORTED = {
     ".rs": "Rust"
 }
 
+
+def check_brackets(code):
+    pairs = {")": "(", "]": "[", "}": "{"}
+    stack = []
+    quote = None
+    escaped = False
+    line_comment = False
+    block_comment = False
+    line = 1
+
+    for i, char in enumerate(code):
+        next_char = code[i + 1] if i + 1 < len(code) else ""
+
+        if char == "\n":
+            line += 1
+            line_comment = False
+            continue
+
+        if line_comment:
+            continue
+
+        if block_comment:
+            if char == "*" and next_char == "/":
+                block_comment = False
+            continue
+
+        if quote:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == quote:
+                quote = None
+            continue
+
+        if char in ("'", '"', "`"):
+            quote = char
+            continue
+
+        if char == "#" :
+            line_comment = True
+            continue
+
+        if char == "/" and next_char == "/":
+            line_comment = True
+            continue
+
+        if char == "/" and next_char == "*":
+            block_comment = True
+            continue
+
+        if char in "([{":
+            stack.append((char, line))
+
+        elif char in ")]}":
+            if not stack:
+                return f"Unexpected '{char}' on line {line}"
+
+            opening, opening_line = stack.pop()
+
+            if opening != pairs[char]:
+                return f"Mismatched '{char}' on line {line}"
+
+    if stack:
+        opening, opening_line = stack[-1]
+        return f"Unclosed '{opening}' from line {opening_line}"
+
+    return None
+
+
 def analyze(file):
     path = Path(file)
 
-    if not path.exists():
-        print("File not found.")
+    if not path.is_file():
+        print("Error: File not found.")
         return
 
-    language = SUPPORTED.get(path.suffix)
+    language = SUPPORTED.get(path.suffix.lower())
 
     if not language:
-        print("Unsupported language.")
+        print("Error: Unsupported file extension.")
         return
 
-    code = path.read_text()
+    try:
+        code = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as error:
+        print(f"Error reading file: {error}")
+        return
 
     print(f"\nDevFix analyzing {language}...")
     print(f"File: {path.name}")
@@ -40,24 +114,20 @@ def analyze(file):
 
     if language == "Python":
         try:
-            import ast
             ast.parse(code)
-            print("No Python syntax errors found.")
-        except SyntaxError as e:
-            print(f"Syntax Error on line {e.lineno}: {e.msg}")
-            print("Tip: Check indentation, brackets, and punctuation.")
+            print("Python syntax: No errors found.")
+        except SyntaxError as error:
+            print(f"Syntax error on line {error.lineno}: {error.msg}")
+
+    bracket_error = check_brackets(code)
+
+    if bracket_error:
+        print(f"Structural warning: {bracket_error}")
     else:
-        print("Basic analysis complete.")
-        print("For full diagnostics, use the language compiler.")
+        print("Bracket structure: No obvious mismatches found.")
 
-    if code.count("(") != code.count(")"):
-        print("Warning: Parentheses may be unmatched.")
+    print("\nAnalysis complete.")
 
-    if code.count("{") != code.count("}"):
-        print("Warning: Braces may be unmatched.")
-
-    if code.count("[") != code.count("]"):
-        print("Warning: Square brackets may be unmatched.")
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
