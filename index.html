@@ -1338,7 +1338,114 @@ function analyzeJavaScript(code,language) {
 /* --------------------------------------------------
    OTHER LANGUAGE DIAGNOSTICS
 -------------------------------------------------- */
+function analyzeLua(code) {
+ const out=[];
+ const lines=code.split("\n");
+ const defined=new Set([
+  "print","type","tostring","tonumber","pairs","ipairs",
+  "next","select","unpack","pcall","xpcall","error",
+  "assert","require","load","loadfile","dofile",
+  "collectgarbage","setmetatable","getmetatable",
+  "rawget","rawset","rawequal","rawlen",
+  "math","string","table","io","os","coroutine",
+  "debug","utf8","_G","_VERSION"
+ ]);
+ const tables=new Map();
 
+ const add=(line,title,explanation,suggestion,severity="error",category="Runtime")=>
+  addIssue(out,line,title,explanation,suggestion,severity,category);
+
+ // Collect declarations, function parameters, and simple tables.
+ lines.forEach((source,i)=>{
+  const t=source.trim();
+  if(!t || t.startsWith("--")) return;
+
+  let m;
+
+  m=t.match(/\blocal\s+(?:function\s+)?([A-Za-z_]\w*)/);
+  if(m) defined.add(m[1]);
+
+  m=t.match(/\bfunction\s+[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\s*\(([^)]*)\)/);
+  if(m) {
+   m[1].split(",").forEach(x=>{
+    const name=x.trim();
+    if(/^[A-Za-z_]\w*$/.test(name)) defined.add(name);
+   });
+  }
+
+  m=t.match(/\blocal\s+([A-Za-z_]\w*)\s*=\s*\{([^}]*)\}/);
+  if(m) {
+   const count=m[2].trim()
+    ? m[2].split(",").filter(x=>x.trim()).length
+    : 0;
+   tables.set(m[1],count);
+  }
+
+  m=t.match(/\bfor\s+([A-Za-z_]\w*)\s*(?:,.*)?\s+in\b/);
+  if(m) defined.add(m[1]);
+
+  for(const match of t.matchAll(/\blocal\s+([A-Za-z_]\w*)/g)) {
+   defined.add(match[1]);
+  }
+ });
+
+ // Detect common Lua mistakes.
+ lines.forEach((source,i)=>{
+  const t=source.trim();
+  const n=i+1;
+
+  if(!t || t.startsWith("--")) return;
+
+  // Assignment instead of comparison in conditions.
+  const condition=t.match(/^(?:if|elseif|while)\s+(.+?)\s+then\b/);
+
+  if(condition && /(?<![=<>~])=(?!=)/.test(condition[1])) {
+   add(n,"Assignment in condition",
+    "Lua conditions use '==' for equality; '=' performs assignment.",
+    "Replace '=' with '==' if you intended to compare values.");
+  }
+
+  // Check simple numeric table indexes.
+  for(const m of t.matchAll(/\b([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]/g)) {
+   const name=m[1];
+   const index=Number(m[2]);
+   const length=tables.get(name);
+
+   if(length!==undefined && (index<1 || index>length)) {
+    add(n,"Table index out of range",
+     `'${name}' contains ${length} elements, but index ${index} is accessed.`,
+     `Use an index between 1 and ${length}.`);
+   }
+  }
+
+  // Check undefined identifiers used inside print expressions.
+  const calls=[...t.matchAll(/\bprint\s*\(([^)]*)\)/g)];
+
+  for(const call of calls) {
+   const expression=call[1].replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g,""
+   );
+
+   for(const m of expression.matchAll(/\b[A-Za-z_]\w*\b/g)) {
+    const name=m[0];
+    const before=expression.slice(0,m.index);
+
+    if(before.endsWith(".")) continue;
+    if(defined.has(name)) continue;
+
+    if(!out.some(x=>x.line===n &&
+       x.title==="Possibly undefined variable" &&
+       x.explanation.includes(`'${name}'`))) {
+     add(n,"Possibly undefined variable",
+      `'${name}' is used in this print expression but no matching declaration was found.`,
+      `Define '${name}' before using it, or check its spelling.`);
+    }
+   }
+  }
+ });
+
+ return out;
+}
 function analyzeLanguagePatterns(code,language) {
  const out=[];
  const lines=code.split("\n");
@@ -1957,7 +2064,9 @@ function analyzeCode() {
   let issues=[];
 
   issues.push(...analyzeStructure(code,language));
-
+ if(language==="lua") {
+ issues.push(...analyzeLua(code));
+}
   if(language==="python") {
    issues.push(...analyzePython(code));
   }
