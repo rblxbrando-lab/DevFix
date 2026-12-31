@@ -1485,6 +1485,7 @@ function analyzeExtendedBasics(code,language) {
 
   const declarations=[
    /\b(?:int|long|short|byte|float|double|bool|boolean|char|String|string|auto)\s+[*&]?\s*([A-Za-z_]\w*)/g,
+   /\b(?:int|long|short|byte|float|double|bool|boolean|char|String|string)\s*\[\s*\]\s*([A-Za-z_]\w*)/g,
    /\b(?:let|var|const)\s+(?:mut\s+)?([A-Za-z_]\w*)/g,
    /\b([A-Za-z_]\w*)\s*:=/g,
    /\bvar\s+([A-Za-z_]\w*)\s+(?:int|string|bool|float\d+)/g,
@@ -1624,6 +1625,10 @@ function analyzeExtendedBasics(code,language) {
 
  // Check array and table index usage.
  lines.forEach((source,i)=>{
+  if(language!=="lua" &&
+   /^\s*(?:int|char|float|double|bool)\s+[A-Za-z_]\w*\s*\[\s*\d+\s*\]\s*=\s*\{/.test(source)) {
+ return;
+}
   for(const m of source.matchAll(/\b([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]/g)) {
    const name=m[1];
    const index=Number(m[2]);
@@ -1683,7 +1688,19 @@ function analyzeExtendedBasics(code,language) {
    }
   }
  });
+// Missing semicolon on common C output statements.
+if(language==="c") {
+ lines.forEach((source,i)=>{
+  const t=source.trim();
 
+  if(/^(?:printf|scanf)\s*\(.*\)\s*$/.test(t)) {
+   add(i+1,"Missing semicolon",
+    "This output statement appears to be missing its terminating semicolon.",
+    "Add a semicolon at the end of the statement.",
+    "error","Syntax");
+  }
+ });
+}
  return out;
 }
  
