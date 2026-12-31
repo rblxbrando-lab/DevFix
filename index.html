@@ -947,6 +947,7 @@ function analyzePython(code) {
  return out;
 }
 
+
 /* --------------------------------------------------
    JAVASCRIPT AND TYPESCRIPT DIAGNOSTICS
 -------------------------------------------------- */
@@ -954,52 +955,163 @@ function analyzePython(code) {
 function analyzeJavaScript(code,language) {
  const out=[];
  const lines=code.split("\n");
+ const isTS=language==="typescript";
 
- if(language==="javascript") {
+ const add=(line,title,explanation,suggestion,severity="error",category="Runtime")=>
+  addIssue(out,line,title,explanation,suggestion,severity,category);
+
+ const builtins=new Set([
+  "console","window","document","navigator","localStorage",
+  "sessionStorage","fetch","Promise","Array","Object","String",
+  "Number","Boolean","Math","Date","JSON","RegExp","Error",
+  "Map","Set","WeakMap","WeakSet","Symbol","BigInt","Proxy",
+  "Reflect","Intl","URL","URLSearchParams","Blob","File",
+  "FormData","Headers","Request","Response","HTMLElement",
+  "Element","Node","Event","CustomEvent","MutationObserver",
+  "setTimeout","setInterval","clearTimeout","clearInterval",
+  "parseInt","parseFloat","isNaN","isFinite","undefined",
+  "NaN","Infinity","this","super","true","false","null",
+  "arguments","globalThis","module","exports","require",
+  "process","Buffer","alert","prompt","confirm"
+ ]);
+
+ // JavaScript syntax validation only.
+ if(!isTS) {
   try {
    new Function(code);
   } catch(e) {
-   addIssue(out,1,"JavaScript syntax error",
-    e.message || "Invalid JavaScript syntax.",
-    "Review syntax, brackets, commas and keywords.");
+   const match=(e.message||"").match(/line\s+(\d+)/i);
+   add(match?Number(match[1]):1,
+    "JavaScript syntax error",
+    e.message||"Invalid JavaScript syntax.",
+    "Review the syntax, brackets, commas and keywords.",
+    "error","Syntax");
   }
  }
 
- lines.forEach((s,i)=>{
-  const t=s.trim();
+ // Collect names declared in the source.
+ const declared=new Set(builtins);
+
+ const declarationPatterns=[
+  /\b(?:const|let|var|function|class|interface|type|enum)\s+([A-Za-z_$][\w$]*)/g,
+  /\bcatch\s*\(\s*([A-Za-z_$][\w$]*)/g,
+  /\bimport\s+(?:[\w$]+\s*,\s*)?(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)/g
+ ];
+
+ for(const pattern of declarationPatterns) {
+  for(const m of code.matchAll(pattern)) declared.add(m[1]);
+ }
+
+ // Function parameters.
+ for(const m of code.matchAll(
+  /\bfunction\s*[A-Za-z_$]*\s*\(([^)]*)\)/g
+ )) {
+  for(const p of m[1].split(",")) {
+   const name=p.trim().replace(/^\.\.\./,"").split(/[?:=]/)[0].trim();
+   if(/^[A-Za-z_$][\w$]*$/.test(name)) declared.add(name);
+  }
+ }
+
+ // Arrow function parameters.
+ for(const m of code.matchAll(
+  /(?:\basync\s+)?(?:\(([^()]*)\)|([A-Za-z_$][\w$]*))\s*=>/g
+ )) {
+  const params=m[1]||m[2]||"";
+  for(const p of params.split(",")) {
+   const name=p.trim().replace(/^\.\.\./,"").split(/[?:=]/)[0].trim();
+   if(/^[A-Za-z_$][\w$]*$/.test(name)) declared.add(name);
+  }
+ }
+
+ // Import aliases.
+ for(const m of code.matchAll(/\bimport\s*\{([^}]+)\}/g)) {
+  for(const item of m[1].split(",")) {
+   const name=item.trim().split(/\s+as\s+/).pop().trim();
+   if(/^[A-Za-z_$][\w$]*$/.test(name)) declared.add(name);
+  }
+ }
+
+ // Track simple array literal lengths.
+ const arrays=new Map();
+ for(const m of code.matchAll(
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\[([^\]]*)\]/g
+ )) {
+  arrays.set(m[1],m[2].trim()?m[2].split(",").length:0);
+ }
+
+ // Track simple TypeScript interface properties.
+ const interfaces=new Map();
+
+ if(isTS) {
+  for(const m of code.matchAll(
+   /\binterface\s+([A-Za-z_$][\w$]*)\s*\{([\s\S]*?)\}/g
+  )) {
+   const props=new Map();
+
+   for(const p of m[2].matchAll(
+    /^\s*([A-Za-z_$][\w$]*)(\?)?\s*:\s*([^;\n]+)\s*;?/gm
+   )) {
+    props.set(p[1],p[3].trim().replace(/;$/,""));
+   }
+
+   interfaces.set(m[1],props);
+  }
+ }
+
+ const typedVariables=new Map();
+
+ if(isTS) {
+  for(const m of code.matchAll(
+   /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*:\s*([A-Za-z_$][\w$]*(?:\[\])?)\s*=/g
+  )) {
+   typedVariables.set(m[1],m[2]);
+  }
+ }
+
+ // Analyze each line.
+ lines.forEach((source,i)=>{
   const n=i+1;
-  if(!t || t.startsWith("//")) return;
+  const t=source.trim();
+
+  if(!t || t.startsWith("//") || t.startsWith("*")) return;
 
   if(/\bvar\s+/.test(t)) {
-   addIssue(out,n,"Use of var",
-    "var has function scope and can make code harder to maintain.",
+   add(n,"Use of var",
+    "var has function scope and can make variable behavior harder to follow.",
     "Consider using let or const.",
     "warning","Quality");
   }
 
   if(/\beval\s*\(/.test(t)) {
-   addIssue(out,n,"Dynamic code execution",
+   add(n,"Dynamic code execution",
     "eval executes a string as code.",
     "Avoid eval and use safer alternatives.",
     "warning","Security");
   }
 
+  if(/\bnew\s+Function\s*\(/.test(t)) {
+   add(n,"Dynamic function construction",
+    "The Function constructor dynamically compiles code.",
+    "Avoid compiling untrusted input.",
+    "warning","Security");
+  }
+
   if(/\bdocument\.write\s*\(/.test(t)) {
-   addIssue(out,n,"document.write usage",
+   add(n,"document.write usage",
     "document.write can overwrite page content and create security problems.",
     "Use safer DOM manipulation methods.",
     "warning","Security");
   }
 
   if(/\.innerHTML\s*=/.test(t)) {
-   addIssue(out,n,"Potential unsafe HTML insertion",
+   add(n,"Potential unsafe HTML insertion",
     "Untrusted HTML inserted through innerHTML can create XSS risks.",
     "Use textContent for plain text or sanitize HTML.",
     "warning","Security");
   }
 
   if(/\bdebugger\s*;?/.test(t)) {
-   addIssue(out,n,"Debugger statement",
+   add(n,"Debugger statement",
     "A debugger statement can pause execution.",
     "Remove it if it is no longer needed.",
     "warning","Quality");
@@ -1007,65 +1119,176 @@ function analyzeJavaScript(code,language) {
 
   if(/\b(?:localStorage|sessionStorage)\.setItem\s*\(/.test(t) &&
      /\b(?:password|token|secret|api_key)\b/i.test(t)) {
-   addIssue(out,n,"Sensitive data in browser storage",
+   add(n,"Sensitive data in browser storage",
     "Browser storage is accessible to scripts running on the same origin.",
     "Avoid storing credentials or secrets in browser storage.",
     "warning","Security");
   }
 
   if(/\b(?:setTimeout|setInterval)\s*\(\s*["'`]/.test(t)) {
-   addIssue(out,n,"String-based timer callback",
+   add(n,"String-based timer callback",
     "String callbacks are evaluated as code.",
     "Pass a function instead.",
     "warning","Quality");
   }
 
   if(/\bconsole\.log\s+[^(]/.test(t)) {
-   addIssue(out,n,"Possible missing parentheses",
+   add(n,"Possible missing parentheses",
     "console.log appears not to be called as a function.",
     "Use console.log(value).",
     "warning","Syntax");
   }
 
   if(/\b(?:password|secret|api_key|token)\s*[:=]\s*["'][^"']+["']/i.test(t)) {
-   addIssue(out,n,"Possible hardcoded secret",
+   add(n,"Possible hardcoded secret",
     "A credential-like variable appears to contain a literal string.",
     "Use a secure environment variable or secret manager.",
     "warning","Security");
   }
 
   if(/\bfetch\s*\(/.test(t) && /http:\/\//i.test(t)) {
-   addIssue(out,n,"Unencrypted HTTP request",
+   add(n,"Unencrypted HTTP request",
     "The request appears to use HTTP rather than HTTPS.",
     "Use HTTPS when transmitting sensitive or important data.",
     "warning","Security");
   }
 
-  if(/\bnew\s+Function\s*\(/.test(t)) {
-   addIssue(out,n,"Dynamic function construction",
-    "The Function constructor dynamically compiles code.",
-    "Avoid compiling untrusted input.",
-    "warning","Security");
-  }
-
   if(/\bJSON\.parse\s*\(/.test(t)) {
-   addIssue(out,n,"Review JSON parsing",
+   add(n,"Review JSON parsing",
     "Invalid JSON causes JSON.parse to throw an exception.",
     "Consider handling parsing errors where input is untrusted.",
     "info","Quality");
   }
- });
 
- if(language==="typescript") {
-  lines.forEach((s,i)=>{
-   if(/\bany\b/.test(s)) {
-    addIssue(out,i+1,"Use of any type",
+  // Assignment instead of comparison in a condition.
+  if(/\b(?:if|while)\s*\([^)]*(?<![=!<>])=(?!=|>)[^)]*\)/.test(t)) {
+   add(n,"Assignment inside condition",
+    "A single equals sign may assign a value instead of comparing values.",
+    "Check whether you intended to use === or another comparison.",
+    "warning","Logic");
+  }
+
+  // Definite division by numeric zero.
+  if(/\/\s*0+(?:\.0+)?(?:\s*[;),}]|$)/.test(t)) {
+   add(n,"Division by zero",
+    "This expression appears to divide by the numeric value zero.",
+    "Use a nonzero divisor before performing division.");
+  }
+
+  // Array index bounds.
+  const indexMatch=t.match(/\b([A-Za-z_$][\w$]*)\s*\[\s*(\d+)\s*\]/);
+
+  if(indexMatch && arrays.has(indexMatch[1])) {
+   const name=indexMatch[1];
+   const index=Number(indexMatch[2]);
+   const length=arrays.get(name);
+
+   if(index>=length) {
+    add(n,"Array index out of range",
+     `'${name}' has ${length} item(s), but index ${index} was accessed.`,
+     "Use an index within the array's valid range.");
+   }
+  }
+
+  // TypeScript-specific checks.
+  if(isTS) {
+   if(/\bany\b/.test(t)) {
+    add(n,"Use of any type",
      "The any type bypasses many TypeScript type checks.",
      "Consider a more specific type or unknown.",
      "warning","Quality");
    }
-  });
- }
+
+   const mismatch=t.match(
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*:\s*(string|number|boolean)\s*=\s*(["'][^"']*["']|true|false|null|\d+(?:\.\d+)?)/ 
+   );
+
+   if(mismatch) {
+    const expected=mismatch[2];
+    const value=mismatch[3];
+    const actual=/^["']/.test(value)?"string":
+     /^(true|false)$/.test(value)?"boolean":
+     value==="null"?"null":"number";
+
+    if(expected!==actual) {
+     add(n,"Type mismatch",
+      `'${mismatch[1]}' is declared as ${expected} but receives a ${actual} value.`,
+      `Assign a ${expected} value or change the declared type.`);
+    }
+   }
+
+   // Typed array push checks.
+   const pushMatch=t.match(
+    /\b([A-Za-z_$][\w$]*)\.push\s*\(\s*(["'][^"']*["']|true|false|\d+(?:\.\d+)?|null)\s*\)/
+   );
+
+   if(pushMatch && typedVariables.has(pushMatch[1])) {
+    const expected=typedVariables.get(pushMatch[1]).replace(/\[\]$/,"");
+    const value=pushMatch[2];
+    const actual=/^["']/.test(value)?"string":
+     /^(true|false)$/.test(value)?"boolean":
+     value==="null"?"null":"number";
+
+    if(expected!==actual) {
+     add(n,"Array element type mismatch",
+      `'${pushMatch[1]}' expects ${expected} values but receives ${actual}.`,
+      `Push a value compatible with ${expected}.`);
+    }
+   }
+
+   // Interface member checks.
+   for(const m of t.matchAll(
+    /\b([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)\b/g
+   )) {
+    const variable=m[1];
+    const property=m[2];
+
+    const declaration=code.match(
+     new RegExp("\\b(?:const|let|var)\\s+"+variable+
+      "\\s*:\\s*([A-Za-z_$][\\w$]*)")
+    );
+
+    if(declaration && interfaces.has(declaration[1])) {
+     const props=interfaces.get(declaration[1]);
+
+     if(!props.has(property)) {
+      add(n,"Unknown interface property",
+       `'${property}' is not declared in interface '${declaration[1]}'.`,
+       "Check the property name or add it to the interface.",
+       "error","Type");
+     }
+    }
+   }
+  }
+
+  // Undefined identifiers in simple console.log and return expressions.
+  // Deliberately limited to reduce false positives.
+  const expression=t.match(
+   /^(?:console\.log|return)\s*\(?\s*(.*?)\s*\)?\s*;?$/
+  );
+
+  if(expression) {
+   const value=expression[1]
+    .replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g,"")
+    .replace(/\b(?:typeof|new|await|void|delete|instanceof)\b/g,"");
+
+   for(const m of value.matchAll(/\b([A-Za-z_$][\w$]*)\b/g)) {
+    const name=m[1];
+    const before=value.slice(0,m.index);
+
+    if(declared.has(name)) continue;
+    if(/\.\s*$/.test(before)) continue;
+    if(/\b(?:true|false|null|undefined|NaN|Infinity)\b/.test(name)) continue;
+
+    if(!out.some(x=>x.line===n && x.title==="Possibly undefined variable")) {
+     add(n,"Possibly undefined variable",
+      `'${name}' is used in this expression but no matching declaration was found.`,
+      `Define '${name}' before using it, or check its spelling.`,
+      "error","Runtime");
+    }
+   }
+  }
+ });
 
  return out;
 }
@@ -1076,84 +1299,215 @@ function analyzeJavaScript(code,language) {
 
 function analyzeLanguagePatterns(code,language) {
  const out=[];
+ const lines=code.split("\n");
 
- code.split("\n").forEach((s,i)=>{
-  const t=s.trim();
+ const add=(line,title,explanation,suggestion,severity="warning",category="Quality")=>
+  addIssue(out,line,title,explanation,suggestion,severity,category);
+
+ lines.forEach((source,i)=>{
+  const t=source.trim();
   const n=i+1;
-  if(!t) return;
 
-  if(language==="lua" && /\bloadstring\s*\(/.test(t)) {
-   addIssue(out,n,"Dynamic code loading",
-    "loadstring compiles text into executable code.",
-    "Never compile untrusted strings.",
-    "warning","Security");
+  if(!t || t.startsWith("//") || t.startsWith("#")) return;
+
+  // LUA
+  if(language==="lua") {
+   if(/\bloadstring\s*\(/.test(t)) {
+    add(n,"Dynamic code loading",
+     "loadstring compiles text into executable code.",
+     "Never compile untrusted strings.",
+     "warning","Security");
+   }
+
+   if(/\bos\.execute\s*\(/.test(t) || /\bio\.popen\s*\(/.test(t)) {
+    add(n,"External command execution",
+     "This code can execute an operating-system command.",
+     "Avoid building commands from untrusted input.",
+     "warning","Security");
+   }
+
+   if(/\bwhile\s+true\s+do\b/i.test(t) && !/\bbreak\b/.test(code)) {
+    add(n,"Potential infinite loop",
+     "This loop may not have a reachable exit.",
+     "Check that the loop can terminate.",
+     "warning","Runtime");
+   }
+
+   if(/\bmath\.randomseed\s*\(\s*os\.time\s*\(/.test(t)) {
+    add(n,"Predictable random seed",
+     "Time-based random seeds are not suitable for security-sensitive values.",
+     "Use a cryptographically secure random source for secrets.",
+     "warning","Security");
+   }
   }
 
-  if(["c","cpp"].includes(language) &&
-     /\b(?:strcpy|strcat|sprintf|gets)\s*\(/.test(t)) {
-   addIssue(out,n,"Potentially unsafe C string function",
-    "This function may not enforce destination buffer bounds.",
-    "Use bounds-aware alternatives and validate buffer sizes.",
-    "warning","Security");
+  // JAVA
+  if(language==="java") {
+   if(/\bRuntime\.getRuntime\s*\(\s*\)\.exec\s*\(/.test(t)) {
+    add(n,"External process execution",
+     "Untrusted command arguments can create security risks.",
+     "Avoid shell construction and validate arguments.",
+     "warning","Security");
+   }
+
+   if(/\bnew\s+Random\s*\(/.test(t)) {
+    add(n,"Non-cryptographic random generator",
+     "java.util.Random is not suitable for security-sensitive randomness.",
+     "Use SecureRandom when cryptographic randomness is required.",
+     "warning","Security");
+   }
+
+   if(/\.equals\s*\(/.test(t)===false && /\bString\b/.test(t) && /==/.test(t)) {
+    add(n,"Possible String comparison mistake",
+     "Java String comparisons using == compare object references.",
+     "Use .equals() when comparing string contents.",
+     "warning","Logic");
+   }
+
+   if(/\bcatch\s*\([^)]*\)\s*\{\s*\}/.test(t)) {
+    add(n,"Empty exception handler",
+     "An exception is caught and silently ignored.",
+     "Handle, log, or rethrow the exception.",
+     "warning","Quality");
+   }
   }
 
-  if(["c","cpp"].includes(language) &&
-     /\b(?:system|popen)\s*\(/.test(t)) {
-   addIssue(out,n,"External command execution",
-    "This code may execute an external system command.",
-    "Avoid constructing shell commands from untrusted input.",
-    "warning","Security");
+  // C AND C++
+  if(["c","cpp"].includes(language)) {
+   if(/\b(?:strcpy|strcat|sprintf|gets)\s*\(/.test(t)) {
+    add(n,"Potentially unsafe C string function",
+     "This function may not enforce destination buffer bounds.",
+     "Use bounds-aware alternatives and validate buffer sizes.",
+     "warning","Security");
+   }
+
+   if(/\b(?:system|popen)\s*\(/.test(t)) {
+    add(n,"External command execution",
+     "This code may execute an external system command.",
+     "Avoid constructing shell commands from untrusted input.",
+     "warning","Security");
+   }
+
+   if(/\bscanf\s*\([^;]*%s/.test(t)) {
+    add(n,"Unbounded string input",
+     "A %s conversion may write beyond the destination buffer.",
+     "Specify a maximum field width and validate input.",
+     "warning","Security");
+   }
+
+   if(/\bgets\s*\(/.test(t)) {
+    add(n,"Unsafe gets function",
+     "gets does not limit the amount of input written to a buffer.",
+     "Use fgets with an explicit buffer size.",
+     "error","Security");
+   }
+
+   if(/\bmalloc\s*\(/.test(t) && !/\bfree\s*\(/.test(code)) {
+    add(n,"Review allocated memory",
+     "Memory is allocated, but no free call was detected in the source.",
+     "Ensure allocated memory is released when no longer needed.",
+     "warning","Runtime");
+   }
+
+   if(language==="cpp" && /\busing\s+namespace\s+std\s*;/.test(t)) {
+    add(n,"Global namespace import",
+     "Importing the entire std namespace can cause naming conflicts.",
+     "Prefer qualified std:: names or specific using declarations.",
+     "info","Quality");
+   }
   }
 
-  if(language==="java" &&
-     /\bRuntime\.getRuntime\s*\(\s*\)\.exec\s*\(/.test(t)) {
-   addIssue(out,n,"External process execution",
-    "Untrusted command arguments can create security risks.",
-    "Avoid shell construction and validate arguments.",
-    "warning","Security");
+  // C#
+  if(language==="csharp") {
+   if(/\bBinaryFormatter\b/.test(t)) {
+    add(n,"Legacy serialization API",
+     "BinaryFormatter is unsafe for untrusted data.",
+     "Use a safer serializer and never deserialize untrusted data.",
+     "warning","Security");
+   }
+
+   if(/\bProcess\.Start\s*\(/.test(t)) {
+    add(n,"External process execution",
+     "Starting processes with untrusted input can create security risks.",
+     "Validate arguments and avoid shell-based command construction.",
+     "warning","Security");
+   }
+
+   if(/\basync\s+void\b/.test(t) && !/\b(?:Main|EventHandler)\b/.test(t)) {
+    add(n,"Async void method",
+     "Async void methods cannot be awaited and make exception handling harder.",
+     "Prefer async Task unless implementing an event handler.",
+     "warning","Quality");
+   }
+
+   if(/\bnew\s+Random\s*\(\s*\)/.test(t)) {
+    add(n,"Non-cryptographic random generator",
+     "Random is not designed for security-sensitive values.",
+     "Use RandomNumberGenerator for cryptographic randomness.",
+     "warning","Security");
+   }
   }
 
-  if(language==="java" &&
-     /\bnew\s+Random\s*\(/.test(t)) {
-   addIssue(out,n,"Non-cryptographic random generator",
-    "java.util.Random is not suitable for security-sensitive randomness.",
-    "Use SecureRandom when cryptographic randomness is required.",
-    "warning","Security");
+  // GO
+  if(language==="go") {
+   if(/\bhttp\.(?:Get|Post)\s*\(/.test(t)) {
+    add(n,"Review network timeout handling",
+     "Convenience HTTP calls may not provide the timeout behavior your app needs.",
+     "Consider an http.Client with explicit timeouts.",
+     "warning","Quality");
+   }
+
+   if(/\bpanic\s*\(/.test(t)) {
+    add(n,"Explicit panic",
+     "A panic terminates normal control flow unless recovered.",
+     "Check whether returning an error would be more appropriate.",
+     "warning","Quality");
+   }
+
+   if(/\b_\s*,\s*err\s*:=/.test(t) || /\b_\s*=\s*[^;]*err\b/.test(t)) {
+    add(n,"Ignored error value",
+     "An error value appears to be discarded.",
+     "Handle the error or document why it is safe to ignore.",
+     "warning","Runtime");
+   }
+
+   if(/\bfmt\.Print(?:f|ln)?\s*\(/.test(t) && /%[sdifv]/.test(t)) {
+    add(n,"Review format string",
+     "The format string should match the supplied argument types.",
+     "Check each format verb against its corresponding value.",
+     "info","Quality");
+   }
   }
 
-  if(language==="csharp" && /\bBinaryFormatter\b/.test(t)) {
-   addIssue(out,n,"Legacy serialization API",
-    "BinaryFormatter is unsafe for untrusted data.",
-    "Use a safer serializer and never deserialize untrusted data.",
-    "warning","Security");
-  }
+  // RUST
+  if(language==="rust") {
+   if(/\bunsafe\s*\{/.test(t)) {
+    add(n,"Unsafe Rust block",
+     "This opts out of some compiler safety guarantees.",
+     "Keep unsafe blocks minimal and document their safety invariants.",
+     "warning","Security");
+   }
 
-  if(language==="csharp" && /\bProcess\.Start\s*\(/.test(t)) {
-   addIssue(out,n,"External process execution",
-    "Starting processes with untrusted input can create security risks.",
-    "Validate arguments and avoid shell-based command construction.",
-    "warning","Security");
-  }
+   if(/\.unwrap\s*\(\s*\)/.test(t)) {
+    add(n,"Potential panic from unwrap",
+     "unwrap can panic if the Result or Option contains an error or None.",
+     "Consider handling the result with match, if let, or an appropriate error operator.",
+     "warning","Runtime");
+   }
 
-  if(language==="rust" && /\bunsafe\s*\{/.test(t)) {
-   addIssue(out,n,"Unsafe Rust block",
-    "This opts out of some compiler safety guarantees.",
-    "Keep unsafe blocks minimal and document their safety invariants.",
-    "warning","Security");
-  }
+   if(/\.expect\s*\(/.test(t)) {
+    add(n,"Potential panic from expect",
+     "expect can panic when an operation fails.",
+     "Use explicit error handling when failure is expected or recoverable.",
+     "info","Runtime");
+   }
 
-  if(language==="go" && /\bhttp\.(?:Get|Post)\s*\(/.test(t)) {
-   addIssue(out,n,"Review network timeout handling",
-    "Convenience HTTP calls may not provide the timeout behavior your app needs.",
-    "Consider an http.Client with explicit timeouts.",
-    "warning","Quality");
-  }
-
-  if(language==="go" && /\b(?:panic)\s*\(/.test(t)) {
-   addIssue(out,n,"Explicit panic",
-    "A panic terminates normal control flow unless recovered.",
-    "Check whether an error return would be more appropriate.",
-    "warning","Quality");
+   if(/\bstd::process::Command\b/.test(t) || /\bCommand::new\s*\(/.test(t)) {
+    add(n,"External process execution",
+     "This code starts an external process.",
+     "Validate arguments and avoid passing untrusted input to commands.",
+     "warning","Security");
+   }
   }
  });
 
