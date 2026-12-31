@@ -299,9 +299,12 @@ const names = {
   rust: "Rust"
 };
 
-const editor = CodeMirror.fromTextArea(
-  document.getElementById("code"),
-  {
+const editorElement = document.getElementById("code");
+
+let editor;
+
+if (typeof CodeMirror !== "undefined") {
+  editor = CodeMirror.fromTextArea(editorElement, {
     mode: "python",
     theme: "material-darker",
     lineNumbers: true,
@@ -315,11 +318,39 @@ const editor = CodeMirror.fromTextArea(
         cm.replaceSelection(" ".repeat(cm.getOption("indentUnit")));
       }
     }
-  }
-);
+  });
 
-editor.setValue("# Welcome to DevFix\n# Paste your code here to begin.\n");
+  editor.setValue("# Welcome to DevFix\n# Paste your code here to begin.");
 
+} else {
+  editorElement.style.display = "block";
+  editorElement.style.width = "100%";
+  editorElement.style.minHeight = "390px";
+  editorElement.style.background = "#0b1220";
+  editorElement.style.color = "#d8e5ff";
+  editorElement.style.padding = "20px";
+
+  editor = {
+    getValue: () => editorElement.value,
+    setValue: value => {
+      editorElement.value = value;
+    },
+    lineCount: () => editorElement.value.split("\n").length,
+    on: (event, callback) => {
+      if (event === "change") {
+        editorElement.addEventListener("input", callback);
+      }
+    },
+    getOption: () => 4,
+    setOption: () => {},
+    replaceSelection: value => {
+      editorElement.setRangeText(value);
+    }
+  };
+
+  editor.setValue("# Welcome to DevFix\n# Paste your code here to begin.");
+}
+  
 function updateEditorInfo() {
   const count = editor.lineCount();
   lineCount.textContent =
