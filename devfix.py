@@ -1,22 +1,66 @@
-import ast
 import sys
+import re
 from pathlib import Path
 
-def analyze_python(file_path):
-    try:
-        code = Path(file_path).read_text()
-        ast.parse(code)
-        print("✅ No syntax errors found!")
-    except SyntaxError as e:
-        print("❌ Syntax Error")
-        print(f"Line: {e.lineno}")
-        print(f"Problem: {e.msg}")
-        print(f"Fix: Check your syntax near line {e.lineno}")
-    except FileNotFoundError:
+SUPPORTED = {
+    ".py": "Python",
+    ".js": "JavaScript",
+    ".ts": "TypeScript",
+    ".lua": "Lua",
+    ".java": "Java",
+    ".c": "C",
+    ".cpp": "C++",
+    ".cs": "C#",
+    ".go": "Go",
+    ".rs": "Rust"
+}
+
+def analyze(file):
+    path = Path(file)
+
+    if not path.exists():
         print("File not found.")
+        return
+
+    language = SUPPORTED.get(path.suffix)
+
+    if not language:
+        print("Unsupported language.")
+        return
+
+    code = path.read_text()
+
+    print(f"\nDevFix analyzing {language}...")
+    print(f"File: {path.name}")
+    print(f"Lines: {len(code.splitlines())}")
+
+    if not code.strip():
+        print("Warning: File is empty.")
+        return
+
+    if language == "Python":
+        try:
+            import ast
+            ast.parse(code)
+            print("No Python syntax errors found.")
+        except SyntaxError as e:
+            print(f"Syntax Error on line {e.lineno}: {e.msg}")
+            print("Tip: Check indentation, brackets, and punctuation.")
+    else:
+        print("Basic analysis complete.")
+        print("For full diagnostics, use the language compiler.")
+
+    if code.count("(") != code.count(")"):
+        print("Warning: Parentheses may be unmatched.")
+
+    if code.count("{") != code.count("}"):
+        print("Warning: Braces may be unmatched.")
+
+    if code.count("[") != code.count("]"):
+        print("Warning: Square brackets may be unmatched.")
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python devfix.py yourfile.py")
+    if len(sys.argv) != 2:
+        print("Usage: python devfix.py filename")
     else:
-        analyze_python(sys.argv[1])
+        analyze(sys.argv[1])
