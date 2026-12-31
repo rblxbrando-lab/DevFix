@@ -479,6 +479,7 @@ function analyzeStructure(code,language) {
 -------------------------------------------------- */
 
 
+
 function analyzePython(code) {
  const out = [];
  const lines = code.split("\n");
@@ -487,7 +488,15 @@ function analyzePython(code) {
  const dictKeys = new Map();
  const attributes = new Set();
  const importedNames = new Map();
- const usedNames = new Set();
+ const defined = new Set([
+  "print","len","range","str","int","float","bool","list","dict",
+  "set","tuple","sum","min","max","abs","round","open","input",
+  "type","isinstance","enumerate","zip","map","filter","sorted",
+  "reversed","any","all","id","super","object","property",
+  "Exception","ValueError","TypeError","KeyError","IndexError",
+  "RuntimeError","FileNotFoundError","NotImplementedError",
+  "True","False","None","self","cls"
+ ]);
 
  const add = (line,title,explanation,suggestion,severity="error",category="Python") =>
   addIssue(out,line,title,explanation,suggestion,severity,category);
@@ -512,6 +521,7 @@ function analyzePython(code) {
 
  function infer(value) {
   value=value.trim();
+
   if(/^["']/.test(value)) return "string";
   if(/^(?:True|False)$/.test(value)) return "boolean";
   if(/^None$/.test(value)) return "none";
@@ -520,39 +530,121 @@ function analyzePython(code) {
   if(/^\[/.test(value)) return "list";
   if(/^\{/.test(value)) return "dict";
   if(/^set\s*\(/.test(value)) return "set";
+
+  if(/^[\w.]+\s*[+\-*/%]\s*[\w.]+$/.test(value)) {
+   return "number";
+  }
+
+  if(/^\w+\s*\([^)]*\)$/.test(value)) return "unknown";
+
   return "unknown";
  }
 
- // Pass one: collect simple variables, imports, lists,
- // dictionaries and class attributes.
+ function stripComment(s) {
+  let quote=null;
+  let escaped=false;
+
+  for(let i=0;i<s.length;i++) {
+   const c=s[i];
+
+   if(escaped) {
+    escaped=false;
+    continue;
+   }
+
+   if(c==="\\") {
+    escaped=true;
+    continue;
+   }
+
+   if(quote) {
+    if(c===quote) quote=null;
+    continue;
+   }
+
+   if(c==="'" || c==='"') {
+    quote=c;
+    continue;
+   }
+
+   if(c==="#") return s.slice(0,i);
+  }
+
+  return s;
+ }
+
+ // Collect definitions and simple types.
  lines.forEach((source,i)=>{
-  const s=source.trim();
+  const s=stripComment(source).trim();
   const n=i+1;
-  if(!s || s.startsWith("#")) return;
+
+  if(!s) return;
 
   let m;
 
-  m=s.match(/^\s*(?:import|from)\s+([A-Za-z_]\w*)/);
-  if(m) importedNames.set(m[1],n);
+  m=s.match(/^\s*import\s+([A-Za-z_]\w*)/);
+  if(m) {
+   importedNames.set(m[1],n);
+   defined.add(m[1]);
+  }
 
-  m=s.match(/^\s*(?:self\.)?([A-Za-z_]\w*)\s*=\s*(.+)$/);
+  m=s.match(/^\s*from\s+[\w.]+\s+import\s+(.+)/);
+  if(m) {
+   m[1].split(",").forEach(part=>{
+    const name=part.trim().split(/\s+as\s+/).pop();
+    if(/^[A-Za-z_]\w*$/.test(name)) {
+     importedNames.set(name,n);
+     defined.add(name);
+    }
+   });
+  }
+
+  m=s.match(/^(?:async\s+)?def\s+([A-Za-z_]\w*)\s*\((.*)\)/);
+  if(m) {
+   defined.add(m[1]);
+
+   for(const p of m[2].split(",")) {
+    const arg=p.trim().match(/^([A-Za-z_]\w*)/);
+    if(arg) defined.add(arg[1]);
+   }
+  }
+
+  m=s.match(/^class\s+([A-Za-z_]\w*)/);
+  if(m) defined.add(m[1]);
+
+  m=s.match(/^(?:global|nonlocal)\s+(.+)/);
+  if(m) {
+   m[1].split(",").forEach(x=>defined.add(x.trim()));
+  }
+
+  // Collect ordinary and attribute assignments.
+  m=s.match(/^(?:self\.)?([A-Za-z_]\w*)\s*=\s*(.+)$/);
+
   if(m) {
    const name=m[1];
-   const value=m[2].replace(/\s+#.*$/,"");
+   const value=m[2];
+
+   defined.add(name);
    types.set(name,infer(value));
 
-   if(name==="self" || source.includes("self.")) {
-    // Attribute assignments are tracked separately below.
-   }
+   // Also recognize incomplete list literals.
+   const listMatch=value.match(/^\[\s*([^\]]*)/);
 
-   const listMatch=value.match(/^\[\s*([^\]]*)\s*\]/);
    if(listMatch) {
     const contents=listMatch[1].trim();
-    listLengths.set(name,contents ? contents.split(",").filter(x=>x.trim()).length : 0);
+    const count=contents
+     ? contents.split(",").filter(x=>x.trim()).length
+     : 0;
+
+    listLengths.set(name,count);
    }
 
+   // Recognize dictionary keys even if the closing brace is missing.
    if(value.startsWith("{")) {
-    const keys=[...value.matchAll(/["']([^"']+)["']\s*:/g)].map(x=>x[1]);
+    const keys=[
+     ...value.matchAll(/["']([^"']+)["']\s*:/g)
+    ].map(x=>x[1]);
+
     dictKeys.set(name,new Set(keys));
    }
   }
@@ -560,30 +652,50 @@ function analyzePython(code) {
   for(const match of source.matchAll(/\bself\.([A-Za-z_]\w*)\s*=/g)) {
    attributes.add(match[1]);
   }
+
+  // Collect simple assignment targets.
+  for(const match of s.matchAll(/(?:^|[,;])\s*([A-Za-z_]\w*)\s*=/g)) {
+   defined.add(match[1]);
+  }
+
+  // Collect loop variables.
+  m=s.match(/^for\s+([A-Za-z_]\w*)\s+in\b/);
+  if(m) defined.add(m[1]);
+
+  // Collect with-as and except-as variables.
+  m=s.match(/\bas\s+([A-Za-z_]\w*)\s*:/);
+  if(m) defined.add(m[1]);
+
+  m=s.match(/\bexcept(?:\s+[\w.]+)?\s+as\s+([A-Za-z_]\w*)/);
+  if(m) defined.add(m[1]);
  });
 
- // Pass two: detect issues using the collected information.
+ // Detect Python diagnostics.
  lines.forEach((source,i)=>{
-  const s=source.trim();
+  const s=stripComment(source).trim();
   const n=i+1;
-  if(!s || s.startsWith("#")) return;
 
-  // Assignment used instead of comparison in a condition.
+  if(!s) return;
+
+  // Assignment instead of comparison.
   const condition=s.match(/^(?:if|elif|while)\s+(.+):?$/);
+
   if(condition && /(?<![=!<>])=(?!=)/.test(condition[1])) {
    add(n,"Possible assignment in condition",
     "A single '=' inside this condition performs assignment rather than comparison.",
     "Use '==' if you intended to compare values.");
   }
 
-  // Missing Python block colon.
+  // Missing block colon.
   const block=/^(?:async\s+def|def|class|if|elif|else|for|while|try|except|finally|with)\b/.test(s);
+
   if(block && !s.endsWith(":") && !s.endsWith("\\")) {
    add(n,"Possible missing colon",
     "Python block statements normally end with a colon.",
     "Add ':' to the end of the statement.");
   }
 
+  // Bare exception.
   if(/^except\s*:/.test(s)) {
    add(n,"Bare exception handler",
     "Catches every exception and may hide unexpected errors.",
@@ -591,6 +703,7 @@ function analyzePython(code) {
     "warning","Quality");
   }
 
+  // Infinite loop.
   if(/\bwhile\s+True\s*:/.test(s)) {
    add(n,"Potential infinite loop",
     "This loop remains true unless it exits internally.",
@@ -598,7 +711,7 @@ function analyzePython(code) {
     "warning","Quality");
   }
 
-  // Hardcoded credentials, including self.password assignments.
+  // Hardcoded credentials.
   if(/\b(?:self\.)?(?:password|passwd|secret|api_key|token)\s*=\s*["'][^"']+["']/i.test(s)) {
    add(n,"Possible hardcoded credential",
     "A credential-like field contains a literal string.",
@@ -606,35 +719,47 @@ function analyzePython(code) {
     "warning","Security");
   }
 
-  // Division by a variable: potential, not definite, zero division.
-  const division=s.match(/\/\s*([A-Za-z_]\w*)/);
-  if(division && !/\/\//.test(s)) {
-   const divisor=division[1];
-   if(!/^\s*if\s+/.test(s)) {
+  // Division by zero: definite numeric zero.
+  if(/\/\s*0+(?:\.0+)?\b/.test(s) && !/\/\//.test(s)) {
+   add(n,"Division by zero",
+    "This expression divides by the numeric value zero.",
+    "Use a nonzero divisor before performing division.");
+  } else {
+   const division=s.match(/\/\s*([A-Za-z_]\w*)/);
+
+   if(division && !/\/\//.test(s) && !/^\s*if\s+/.test(s)) {
     add(n,"Potential division by zero",
-     `The divisor '${divisor}' may be zero at runtime.`,
-     `Check that ${divisor} is not zero before dividing.`,
+     `The divisor '${division[1]}' may be zero at runtime.`,
+     `Check that ${division[1]} is not zero before dividing.`,
      "warning","Runtime");
    }
   }
 
-  // Known list accessed with a constant index.
-  const indexMatch=s.match(/\b([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]/);
+  // Known list index bounds.
+  const indexMatch=s.match(/\b([A-Za-z_]\w*)\s*\[\s*(-?\d+)\s*\]/);
+
   if(indexMatch) {
    const name=indexMatch[1];
    const index=Number(indexMatch[2]);
-   if(listLengths.has(name) && index>=listLengths.get(name)) {
-    add(n,"List index out of range",
-     `'${name}' has ${listLengths.get(name)} item(s), but index ${index} was accessed.`,
-     "Use an index within the list's valid range.");
+
+   if(listLengths.has(name)) {
+    const length=listLengths.get(name);
+
+    if(index>=length || index < -length) {
+     add(n,"List index out of range",
+      `'${name}' has ${length} item(s), but index ${index} was accessed.`,
+      "Use an index within the list's valid range.");
+    }
    }
   }
 
-  // Known dictionary accessed using a missing literal key.
+  // Known dictionary keys.
   const keyMatch=s.match(/\b([A-Za-z_]\w*)\s*\[\s*["']([^"']+)["']\s*\]/);
+
   if(keyMatch && dictKeys.has(keyMatch[1])) {
    const name=keyMatch[1];
    const key=keyMatch[2];
+
    if(!dictKeys.get(name).has(key)) {
     add(n,"Possible missing dictionary key",
      `'${key}' was not found among the known keys of dictionary '${name}'.`,
@@ -643,21 +768,48 @@ function analyzePython(code) {
    }
   }
 
-  // Infer simple string + numeric variable combinations.
+  // String plus numeric literal.
+  if(/["'][^"']*["']\s*\+\s*-?\d+(?:\.\d+)?\b/.test(s) ||
+     /-?\d+(?:\.\d+)?\s*\+\s*["'][^"']*["']/.test(s)) {
+   add(n,"Incompatible string concatenation",
+    "A string is being directly combined with a numeric value.",
+    "Convert the number to a string or use an f-string.",
+    "error","Runtime");
+  }
+
+  // String plus a known numeric variable.
   const concat=s.match(/["'][^"']*["']\s*\+\s*([A-Za-z_]\w*)/);
+
   if(concat) {
    const name=concat[1];
-   if(["integer","float","boolean"].includes(types.get(name))) {
-    add(n,"Possible incompatible string concatenation",
-     `'${name}' appears to contain a ${types.get(name)}, which cannot be directly concatenated with a string.`,
+   const type=types.get(name);
+
+   if(["integer","float","number","boolean"].includes(type)) {
+    add(n,"Incompatible string concatenation",
+     `'${name}' appears to contain a ${type}, which cannot be directly concatenated with a string.`,
      "Convert the value to a string or use an f-string.",
-     "warning","Runtime");
+     "error","Runtime");
    }
   }
 
-  // Attribute typo detection based on attributes assigned to self.
+  // Numeric arithmetic assigned to a variable is treated as numeric.
+  const arithmeticAssignment=s.match(/^([A-Za-z_]\w*)\s*=\s*(.+)$/);
+
+  if(arithmeticAssignment) {
+   const name=arithmeticAssignment[1];
+   const expression=arithmeticAssignment[2];
+
+   if(/[*/%]/.test(expression) &&
+      /^[\w.\s()+\-*/%]+$/.test(expression) &&
+      !/["']/.test(expression)) {
+    types.set(name,"number");
+   }
+  }
+
+  // Attribute typo detection.
   for(const match of s.matchAll(/\bself\.([A-Za-z_]\w*)\b/g)) {
    const name=match[1];
+
    if(!attributes.has(name) && attributes.size) {
     const closest=[...attributes]
      .map(x=>({name:x,distance:distance(name,x)}))
@@ -672,14 +824,15 @@ function analyzePython(code) {
    }
   }
 
-  // Mutable default arguments.
-  if(/^\s*def\s+\w+\s*\([^)]*=\s*(?:\[\]|\{\}|set\(\))/.test(source)) {
+  // Mutable defaults.
+  if(/^def\s+\w+\s*\([^)]*=\s*(?:\[\]|\{\}|set\(\))/.test(s)) {
    add(n,"Mutable default argument",
     "Mutable default values can be shared between function calls.",
     "Use None as the default and create the value inside the function.",
     "warning","Quality");
   }
 
+  // Dynamic execution.
   if(/\b(?:eval|exec)\s*\(/.test(s)) {
    add(n,"Dynamic code execution",
     "eval or exec can execute dynamically supplied code.",
@@ -694,7 +847,8 @@ function analyzePython(code) {
     "warning","Security");
   }
 
-  if(/\bsubprocess\.(?:run|Popen|call)\s*\(/.test(s) && /shell\s*=\s*True/.test(s)) {
+  if(/\bsubprocess\.(?:run|Popen|call)\s*\(/.test(s) &&
+     /shell\s*=\s*True/.test(s)) {
    add(n,"Shell command execution risk",
     "shell=True with untrusted input can allow command injection.",
     "Avoid shell=True or strictly validate command arguments.",
@@ -708,7 +862,7 @@ function analyzePython(code) {
     "warning","Quality");
   }
 
-  if(/^\s*assert\s+True\b/.test(source)) {
+  if(/^assert\s+True\b/.test(s)) {
    add(n,"Ineffective assertion",
     "This assertion will always pass.",
     "Assert a meaningful condition.",
@@ -721,11 +875,56 @@ function analyzePython(code) {
     "Use one indentation style consistently.",
     "warning","Quality");
   }
+
+  // Undefined variable checks in common expression contexts.
+  // This deliberately focuses on print/return expressions to
+  // reduce false positives from attributes, keywords and imports.
+  const expressionMatch=s.match(/^(?:print|return)\s*\(?\s*([A-Za-z_]\w*)\s*\)?\s*$/);
+
+  if(expressionMatch) {
+   const name=expressionMatch[1];
+
+   if(!defined.has(name) && !importedNames.has(name)) {
+    add(n,"Possibly undefined variable",
+     `'${name}' is used here but no matching definition was found.`,
+     `Define '${name}' before using it, or check its spelling.`,
+     "error","Runtime");
+   }
+  }
+
+  // Undefined names inside simple print expressions.
+  const printMatch=s.match(/^print\s*\((.*)\)\s*$/);
+
+  if(printMatch) {
+   const expression=printMatch[1];
+
+   for(const match of expression.matchAll(/\b([A-Za-z_]\w*)\b/g)) {
+    const name=match[1];
+
+    if(defined.has(name) ||
+       importedNames.has(name) ||
+       ["print","True","False","None"].includes(name)) continue;
+
+    // Avoid treating quoted string contents as variable names.
+    const withoutStrings=expression.replace(/(["'])(?:\\.|(?!\1)[^\\])*\1/g,"");
+
+    if(!new RegExp("\\b"+name+"\\b").test(withoutStrings)) continue;
+
+    // Avoid duplicate findings for the same line.
+    if(out.some(x=>x.line===n && x.title==="Possibly undefined variable")) continue;
+
+    add(n,"Possibly undefined variable",
+     `'${name}' is used in this print expression but no matching definition was found.`,
+     `Define '${name}' before using it, or check its spelling.`,
+     "error","Runtime");
+   }
+  }
  });
 
  // Unused import heuristic.
  for(const [name,line] of importedNames) {
   const occurrences=code.match(new RegExp("\\b"+name+"\\b","g")) || [];
+
   if(occurrences.length<=1) {
    add(line,"Possibly unused import",
     `The imported name '${name}' does not appear to be used elsewhere.`,
@@ -736,7 +935,6 @@ function analyzePython(code) {
 
  return out;
 }
-
 
 /* --------------------------------------------------
    JAVASCRIPT AND TYPESCRIPT DIAGNOSTICS
