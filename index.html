@@ -2210,45 +2210,71 @@ function downloadReport() {
    CONSERVATIVE AUTOMATIC FIXES
 -------------------------------------------------- */
 
+
 function getSafeFixes(code,language) {
  const lines=code.split("\n");
- const fixes=[];
+ const updates=new Map();
 
- if(language==="python") {
-  lines.forEach((line,i)=>{
-   const trimmed=line.trim();
+ function addFix(index,to,reason) {
+  if(index<0 || index>=lines.length) return;
 
-   const isBlock=/^(?:if|elif|else|for|while|def|class|try|except|finally|with)\b/.test(trimmed);
+  const previous=updates.get(index);
+  const from=lines[index];
 
-   const hasInlineComment=/#/.test(trimmed);
-   const alreadyHasColon=trimmed.endsWith(":");
-   const isContinuation=trimmed.endsWith("\\");
-
-   if(isBlock && !hasInlineComment && !alreadyHasColon && !isContinuation) {
-    fixes.push({
-     line:i+1,
-     from:line,
-     to:line.trimEnd()+":",
-     reason:"Add a likely missing Python block colon"
-    });
-   }
-  });
+  if(previous) {
+   updates.set(index,{
+    line:index+1,
+    from,
+    to,
+    reason:previous.reason+"; "+reason
+   });
+  } else if(from!==to) {
+   updates.set(index,{
+    line:index+1,
+    from,
+    to,
+    reason
+   });
+  }
  }
 
- if(["javascript","typescript","java","c","cpp","csharp","go","rust","lua"].includes(language)) {
-  lines.forEach((line,i)=>{
-   if(/[ \t]+$/.test(line)) {
-    fixes.push({
-     line:i+1,
-     from:line,
-     to:line.replace(/[ \t]+$/,""),
-     reason:"Remove trailing whitespace"
-    });
-   }
-  });
+ // Remove trailing whitespace in every supported language.
+ lines.forEach((line,i)=>{
+  if(/[ \t]+$/.test(line)) {
+   addFix(i,line.replace(/[ \t]+$/,""),
+    "Remove trailing whitespace");
+  }
+ });
+
+ // Apply fixes only when a matching diagnostic exists.
+ for(const issue of lastIssues) {
+  const index=issue.line-1;
+  if(index<0 || index>=lines.length) continue;
+
+  const current=updates.get(index)?.to ?? lines[index];
+  const trimmed=current.trimEnd();
+
+  // Python: add a missing block colon.
+  if(language==="python" &&
+     issue.title==="Possible missing colon" &&
+     !current.includes("#") &&
+     trimmed &&
+     !trimmed.endsWith("\\") &&
+     !trimmed.endsWith(":")) {
+
+   addFix(index,trimmed+":","Add missing Python block colon");
+  }
+
+  // C: add a missing semicolon to printf/scanf.
+  if(language==="c" &&
+     issue.title==="Missing semicolon" &&
+     /^(?:printf|scanf)\s*\(.*\)\s*$/.test(trimmed)) {
+
+   addFix(index,trimmed+";","Add missing C semicolon");
+  }
  }
 
- return fixes;
+ return Array.from(updates.values());
 }
 
 function renderFixbar(code,language) {
@@ -2259,12 +2285,12 @@ function renderFixbar(code,language) {
 
  const fixes=getSafeFixes(code,language);
 
- const text=document.createElement("p");
- text.textContent=fixes.length
-  ?`${fixes.length} conservative quick fix${fixes.length===1?"":"es"} available. Review the changes before applying.`
-  :"No automatic quick fixes suggested.";
+ const heading=document.createElement("p");
+ heading.textContent=fixes.length
+  ?`${fixes.length} safe quick fix${fixes.length===1?"":"es"} available. Review each change before applying.`
+  :"No safe automatic fixes found. Some findings require a manual correction.";
 
- bar.append(text);
+ bar.append(heading);
 
  if(fixes.length) {
   const list=document.createElement("div");
@@ -2273,7 +2299,20 @@ function renderFixbar(code,language) {
   fixes.forEach(f=>{
    const item=document.createElement("div");
    item.className="fix-item";
-   item.textContent=`Line ${f.line}: ${f.reason}`;
+
+   const title=document.createElement("strong");
+   title.textContent=`Line ${f.line}: ${f.reason}`;
+
+   const before=document.createElement("div");
+   before.textContent=`− ${f.from}`;
+
+   const after=document.createElement("div");
+   after.textContent=`+ ${f.to}`;
+
+   before.style.cssText="margin-top:6px;color:#ff9999;white-space:pre-wrap;overflow-wrap:anywhere";
+   after.style.cssText="margin-top:4px;color:#91e6ae;white-space:pre-wrap;overflow-wrap:anywhere";
+
+   item.append(title,before,after);
    list.append(item);
   });
 
@@ -2286,15 +2325,22 @@ function renderFixbar(code,language) {
 
  button.addEventListener("click",()=>{
   const current=editor.getValue().split("\n");
+  let applied=0;
 
   fixes.slice().sort((a,b)=>b.line-a.line).forEach(f=>{
    if(current[f.line-1]===f.from) {
     current[f.line-1]=f.to;
+    applied++;
    }
   });
 
+  if(!applied) {
+   $("appStatus").textContent="● No unchanged fixes available";
+   return;
+  }
+
   editor.setValue(current.join("\n"));
-  $("appStatus").textContent="● Safe fixes applied";
+  $("appStatus").textContent=`● Applied ${applied} safe fix${applied===1?"":"es"}`;
 
   analyzeCode();
  });
