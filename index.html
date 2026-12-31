@@ -478,172 +478,265 @@ function analyzeStructure(code,language) {
    PYTHON DIAGNOSTICS
 -------------------------------------------------- */
 
+
 function analyzePython(code) {
- const out=[];
- const lines=code.split("\n");
+ const out = [];
+ const lines = code.split("\n");
+ const types = new Map();
+ const listLengths = new Map();
+ const dictKeys = new Map();
+ const attributes = new Set();
+ const importedNames = new Map();
+ const usedNames = new Set();
 
- const blockPatterns=[
-  /^\s*(?:async\s+)?def\b/,
-  /^\s*class\b/,
-  /^\s*if\b/,
-  /^\s*elif\b/,
-  /^\s*else\s*$/,
-  /^\s*for\b/,
-  /^\s*while\b/,
-  /^\s*try\s*$/,
-  /^\s*except\b/,
-  /^\s*finally\s*$/,
-  /^\s*with\b/
- ];
+ const add = (line,title,explanation,suggestion,severity="error",category="Python") =>
+  addIssue(out,line,title,explanation,suggestion,severity,category);
 
- lines.forEach((s,i)=>{
-  const t=s.trim();
+ function distance(a,b) {
+  const row = Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++) {
+   let prev=row[0];
+   row[0]=i;
+   for(let j=1;j<=b.length;j++) {
+    const old=row[j];
+    row[j]=Math.min(
+     row[j]+1,
+     row[j-1]+1,
+     prev+(a[i-1]===b[j-1]?0:1)
+    );
+    prev=old;
+   }
+  }
+  return row[b.length];
+ }
+
+ function infer(value) {
+  value=value.trim();
+  if(/^["']/.test(value)) return "string";
+  if(/^(?:True|False)$/.test(value)) return "boolean";
+  if(/^None$/.test(value)) return "none";
+  if(/^-?\d+$/.test(value)) return "integer";
+  if(/^-?\d+\.\d+$/.test(value)) return "float";
+  if(/^\[/.test(value)) return "list";
+  if(/^\{/.test(value)) return "dict";
+  if(/^set\s*\(/.test(value)) return "set";
+  return "unknown";
+ }
+
+ // Pass one: collect simple variables, imports, lists,
+ // dictionaries and class attributes.
+ lines.forEach((source,i)=>{
+  const s=source.trim();
   const n=i+1;
+  if(!s || s.startsWith("#")) return;
 
-  if(!t || t.startsWith("#")) return;
+  let m;
 
-  if(blockPatterns.some(p=>p.test(s)) &&
-     !t.endsWith(":") &&
-     !t.endsWith("\\")) {
-   addIssue(out,n,"Possible missing colon",
+  m=s.match(/^\s*(?:import|from)\s+([A-Za-z_]\w*)/);
+  if(m) importedNames.set(m[1],n);
+
+  m=s.match(/^\s*(?:self\.)?([A-Za-z_]\w*)\s*=\s*(.+)$/);
+  if(m) {
+   const name=m[1];
+   const value=m[2].replace(/\s+#.*$/,"");
+   types.set(name,infer(value));
+
+   if(name==="self" || source.includes("self.")) {
+    // Attribute assignments are tracked separately below.
+   }
+
+   const listMatch=value.match(/^\[\s*([^\]]*)\s*\]/);
+   if(listMatch) {
+    const contents=listMatch[1].trim();
+    listLengths.set(name,contents ? contents.split(",").filter(x=>x.trim()).length : 0);
+   }
+
+   if(value.startsWith("{")) {
+    const keys=[...value.matchAll(/["']([^"']+)["']\s*:/g)].map(x=>x[1]);
+    dictKeys.set(name,new Set(keys));
+   }
+  }
+
+  for(const match of source.matchAll(/\bself\.([A-Za-z_]\w*)\s*=/g)) {
+   attributes.add(match[1]);
+  }
+ });
+
+ // Pass two: detect issues using the collected information.
+ lines.forEach((source,i)=>{
+  const s=source.trim();
+  const n=i+1;
+  if(!s || s.startsWith("#")) return;
+
+  // Assignment used instead of comparison in a condition.
+  const condition=s.match(/^(?:if|elif|while)\s+(.+):?$/);
+  if(condition && /(?<![=!<>])=(?!=)/.test(condition[1])) {
+   add(n,"Possible assignment in condition",
+    "A single '=' inside this condition performs assignment rather than comparison.",
+    "Use '==' if you intended to compare values.");
+  }
+
+  // Missing Python block colon.
+  const block=/^(?:async\s+def|def|class|if|elif|else|for|while|try|except|finally|with)\b/.test(s);
+  if(block && !s.endsWith(":") && !s.endsWith("\\")) {
+   add(n,"Possible missing colon",
     "Python block statements normally end with a colon.",
     "Add ':' to the end of the statement.");
   }
 
-  if(/^\s*(?:if|elif|while)\s+[^=!<>]=(?!=)\s*[^=]/.test(s)) {
-   addIssue(out,n,"Possible assignment in condition",
-    "A single '=' assigns a value rather than comparing two values.",
-    "Use '==' if you intended a comparison.");
-  }
-
-  if(/^\s*except\s*:/.test(s)) {
-   addIssue(out,n,"Bare exception handler",
+  if(/^except\s*:/.test(s)) {
+   add(n,"Bare exception handler",
     "Catches every exception and may hide unexpected errors.",
     "Catch a specific exception type.",
     "warning","Quality");
   }
 
-  if(/^\s*import\s*$/.test(s)) {
-   addIssue(out,n,"Incomplete import",
-    "No module name follows the import statement.",
-    "Add a module name.");
+  if(/\bwhile\s+True\s*:/.test(s)) {
+   add(n,"Potential infinite loop",
+    "This loop remains true unless it exits internally.",
+    "Check for a reachable break statement or another exit condition.",
+    "warning","Quality");
   }
 
-  if(/^\s*def\s+\w+\s*\([^)]*$/.test(s)) {
-   addIssue(out,n,"Incomplete function parameters",
-    "The function parameter list may not be closed.",
-    "Check the closing parenthesis.");
+  // Hardcoded credentials, including self.password assignments.
+  if(/\b(?:self\.)?(?:password|passwd|secret|api_key|token)\s*=\s*["'][^"']+["']/i.test(s)) {
+   add(n,"Possible hardcoded credential",
+    "A credential-like field contains a literal string.",
+    "Load credentials from a secure environment variable or secret manager.",
+    "warning","Security");
   }
 
-  if(/^\s*def\s+\w+\s*\([^)]*=\s*(?:\[\]|\{\}|set\(\))/.test(s)) {
-   addIssue(out,n,"Mutable default argument",
+  // Division by a variable: potential, not definite, zero division.
+  const division=s.match(/\/\s*([A-Za-z_]\w*)/);
+  if(division && !/\/\//.test(s)) {
+   const divisor=division[1];
+   if(!/^\s*if\s+/.test(s)) {
+    add(n,"Potential division by zero",
+     `The divisor '${divisor}' may be zero at runtime.`,
+     `Check that ${divisor} is not zero before dividing.`,
+     "warning","Runtime");
+   }
+  }
+
+  // Known list accessed with a constant index.
+  const indexMatch=s.match(/\b([A-Za-z_]\w*)\s*\[\s*(\d+)\s*\]/);
+  if(indexMatch) {
+   const name=indexMatch[1];
+   const index=Number(indexMatch[2]);
+   if(listLengths.has(name) && index>=listLengths.get(name)) {
+    add(n,"List index out of range",
+     `'${name}' has ${listLengths.get(name)} item(s), but index ${index} was accessed.`,
+     "Use an index within the list's valid range.");
+   }
+  }
+
+  // Known dictionary accessed using a missing literal key.
+  const keyMatch=s.match(/\b([A-Za-z_]\w*)\s*\[\s*["']([^"']+)["']\s*\]/);
+  if(keyMatch && dictKeys.has(keyMatch[1])) {
+   const name=keyMatch[1];
+   const key=keyMatch[2];
+   if(!dictKeys.get(name).has(key)) {
+    add(n,"Possible missing dictionary key",
+     `'${key}' was not found among the known keys of dictionary '${name}'.`,
+     "Check the dictionary definition or use .get() when a key may be absent.",
+     "warning","Runtime");
+   }
+  }
+
+  // Infer simple string + numeric variable combinations.
+  const concat=s.match(/["'][^"']*["']\s*\+\s*([A-Za-z_]\w*)/);
+  if(concat) {
+   const name=concat[1];
+   if(["integer","float","boolean"].includes(types.get(name))) {
+    add(n,"Possible incompatible string concatenation",
+     `'${name}' appears to contain a ${types.get(name)}, which cannot be directly concatenated with a string.`,
+     "Convert the value to a string or use an f-string.",
+     "warning","Runtime");
+   }
+  }
+
+  // Attribute typo detection based on attributes assigned to self.
+  for(const match of s.matchAll(/\bself\.([A-Za-z_]\w*)\b/g)) {
+   const name=match[1];
+   if(!attributes.has(name) && attributes.size) {
+    const closest=[...attributes]
+     .map(x=>({name:x,distance:distance(name,x)}))
+     .sort((a,b)=>a.distance-b.distance)[0];
+
+    if(closest && closest.distance<=2) {
+     add(n,"Possible misspelled attribute",
+      `'self.${name}' resembles the defined attribute 'self.${closest.name}'.`,
+      `Check whether you meant 'self.${closest.name}'.`,
+      "warning","Runtime");
+    }
+   }
+  }
+
+  // Mutable default arguments.
+  if(/^\s*def\s+\w+\s*\([^)]*=\s*(?:\[\]|\{\}|set\(\))/.test(source)) {
+   add(n,"Mutable default argument",
     "Mutable default values can be shared between function calls.",
     "Use None as the default and create the value inside the function.",
     "warning","Quality");
   }
 
-  if(/\b(?:print|input|range|len)\s+[^(]/.test(t)) {
-   addIssue(out,n,"Possible missing parentheses",
-    "This resembles a function call without parentheses.",
-    "Check whether the function call needs parentheses.",
-    "warning","Syntax");
-  }
-
-  if(/\bwhile\s+True\s*:/.test(t)) {
-   addIssue(out,n,"Potential infinite loop",
-    "This loop has a condition that remains true unless the loop exits internally.",
-    "Check for a reachable break statement or another exit condition.",
-    "warning","Quality");
-  }
-
-  if(/^\s*(?:password|secret|api_key|token)\s*=\s*["'][^"']+["']/i.test(s)) {
-   addIssue(out,n,"Possible hardcoded secret",
-    "A credential-like variable appears to contain a literal string.",
-    "Load secrets from a secure environment or secret manager.",
-    "warning","Security");
-  }
-
-  if(/\b(?:eval|exec)\s*\(/.test(t)) {
-   addIssue(out,n,"Dynamic code execution",
+  if(/\b(?:eval|exec)\s*\(/.test(s)) {
+   add(n,"Dynamic code execution",
     "eval or exec can execute dynamically supplied code.",
     "Avoid executing untrusted strings as code.",
     "warning","Security");
   }
 
-  if(/\bpickle\.loads?\s*\(/.test(t)) {
-   addIssue(out,n,"Unsafe deserialization risk",
+  if(/\bpickle\.loads?\s*\(/.test(s)) {
+   add(n,"Unsafe deserialization risk",
     "Loading untrusted pickle data can execute malicious code.",
     "Never deserialize pickle data from an untrusted source.",
     "warning","Security");
   }
 
-  if(/\bsubprocess\.(?:run|Popen|call)\s*\(/.test(t) &&
-     /shell\s*=\s*True/.test(t)) {
-   addIssue(out,n,"Shell command execution risk",
+  if(/\bsubprocess\.(?:run|Popen|call)\s*\(/.test(s) && /shell\s*=\s*True/.test(s)) {
+   add(n,"Shell command execution risk",
     "shell=True with untrusted input can allow command injection.",
     "Avoid shell=True or strictly validate command arguments.",
     "warning","Security");
   }
 
-  if(/\b(?:open|write)\s*\([^)]*(?:password|secret|token)/i.test(t)) {
-   addIssue(out,n,"Possible sensitive data written to file",
-    "The expression appears to write credential-related information.",
-    "Check whether the file should contain sensitive data.",
-    "warning","Security");
-  }
-
-  if(/\bexcept\s+Exception\s*:\s*pass\b/.test(t)) {
-   addIssue(out,n,"Silent exception handling",
+  if(/\bexcept\s+Exception\s*:\s*pass\b/.test(s)) {
+   add(n,"Silent exception handling",
     "The code catches an exception and silently ignores it.",
     "Log, handle, or re-raise the exception appropriately.",
     "warning","Quality");
   }
 
-  if(/^\s*assert\s+True\b/.test(s)) {
-   addIssue(out,n,"Ineffective assertion",
+  if(/^\s*assert\s+True\b/.test(source)) {
+   add(n,"Ineffective assertion",
     "This assertion will always pass.",
     "Assert a meaningful condition.",
     "warning","Quality");
   }
 
-  if(/\bprint\s*\([^)]*\)\s*#?\s*$/.test(t) &&
-     /\b(?:password|secret|token|api_key)\b/i.test(t)) {
-   addIssue(out,n,"Possible secret exposure",
-    "A credential-like value may be printed.",
-    "Avoid printing credentials or sensitive values.",
-    "warning","Security");
-  }
-
-  if(/^\t+\S/.test(s) && /^ +\S/.test(lines[i-1]||"")) {
-   addIssue(out,n,"Mixed indentation",
+  if(/^\t+\S/.test(source) && /^ +\S/.test(lines[i-1]||"")) {
+   add(n,"Mixed indentation",
     "This line may mix tabs and spaces with nearby indentation.",
     "Use one indentation style consistently.",
     "warning","Quality");
   }
  });
 
- // Basic suspicious division checks.
- lines.forEach((s,i)=>{
-  if(/\/\s*0(?:\.0*)?\b/.test(s)) {
-   addIssue(out,i+1,"Possible division by zero",
-    "The expression appears to divide by a literal zero.",
-    "Check the divisor before performing division.");
+ // Unused import heuristic.
+ for(const [name,line] of importedNames) {
+  const occurrences=code.match(new RegExp("\\b"+name+"\\b","g")) || [];
+  if(occurrences.length<=1) {
+   add(line,"Possibly unused import",
+    `The imported name '${name}' does not appear to be used elsewhere.`,
+    "Remove the import if it is unnecessary.",
+    "info","Quality");
   }
- });
-
- // Simple string-plus-number heuristic.
- lines.forEach((s,i)=>{
-  if(/["'][^"']*["']\s*\+\s*\w+/.test(s) &&
-     /\b(?:int|float)\b/.test(s)) {
-   addIssue(out,i+1,"Possible mixed-type concatenation",
-    "A string may be combined with a numeric value.",
-    "Convert the number to a string or use an f-string.",
-    "warning","Quality");
-  }
- });
+ }
 
  return out;
 }
+
 
 /* --------------------------------------------------
    JAVASCRIPT AND TYPESCRIPT DIAGNOSTICS
