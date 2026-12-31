@@ -1,5 +1,6 @@
 import unittest
-from devfix import check_brackets
+from unittest.mock import patch, Mock
+from devfix import check_brackets, check_javascript
 
 
 class TestBracketChecker(unittest.TestCase):
@@ -29,9 +30,35 @@ class TestBracketChecker(unittest.TestCase):
 
 class TestJavaScriptAnalyzer(unittest.TestCase):
 
-    def test_javascript_checker_exists(self):
-        from devfix import check_javascript
-        self.assertTrue(callable(check_javascript))
+    @patch("devfix.shutil.which", return_value=None)
+    def test_missing_node(self, mock_which):
+        result = check_javascript("example.js")
+        self.assertIn("Node.js is not installed", result)
+
+    @patch("devfix.subprocess.run")
+    @patch("devfix.shutil.which", return_value="/usr/bin/node")
+    def test_valid_javascript(self, mock_which, mock_run):
+        mock_run.return_value = Mock(returncode=0, stderr="")
+        result = check_javascript("example.js")
+        self.assertIn("No errors found", result)
+
+    @patch("devfix.subprocess.run")
+    @patch("devfix.shutil.which", return_value="/usr/bin/node")
+    def test_invalid_javascript(self, mock_which, mock_run):
+        mock_run.return_value = Mock(
+            returncode=1,
+            stderr="SyntaxError: Unexpected token"
+        )
+        result = check_javascript("example.js")
+        self.assertIn("SyntaxError", result)
+
+    @patch("devfix.subprocess.run")
+    @patch("devfix.shutil.which", return_value="/usr/bin/node")
+    def test_javascript_timeout(self, mock_which, mock_run):
+        import subprocess
+        mock_run.side_effect = subprocess.TimeoutExpired("node", 15)
+        result = check_javascript("example.js")
+        self.assertIn("timed out", result)
 
 
 if __name__ == "__main__":
