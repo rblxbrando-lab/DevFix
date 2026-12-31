@@ -265,8 +265,8 @@ footer {
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/go/go.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/rust/rust.min.js"></script>
 
-<script>
 
+<script>
 const languageSelect = document.getElementById("language");
 const lineCount = document.getElementById("lineCount");
 const editorLanguage = document.getElementById("editorLanguage");
@@ -299,8 +299,8 @@ const names = {
   rust: "Rust"
 };
 
+// Initialize CodeMirror. Keep the editor working if its CDN fails.
 const editorElement = document.getElementById("code");
-
 let editor;
 
 if (typeof CodeMirror !== "undefined") {
@@ -314,14 +314,11 @@ if (typeof CodeMirror !== "undefined") {
     indentWithTabs: false,
     matchBrackets: true,
     extraKeys: {
-      Tab: function(cm) {
-        cm.replaceSelection(" ".repeat(cm.getOption("indentUnit")));
-      }
+      Tab: cm => cm.replaceSelection(
+        " ".repeat(cm.getOption("indentUnit"))
+      )
     }
   });
-
-  editor.setValue("# Welcome to DevFix\n# Paste your code here to begin.");
-
 } else {
   editorElement.style.display = "block";
   editorElement.style.width = "100%";
@@ -332,25 +329,21 @@ if (typeof CodeMirror !== "undefined") {
 
   editor = {
     getValue: () => editorElement.value,
-    setValue: value => {
-      editorElement.value = value;
-    },
+    setValue: value => { editorElement.value = value; },
     lineCount: () => editorElement.value.split("\n").length,
+    setOption: () => {},
     on: (event, callback) => {
       if (event === "change") {
         editorElement.addEventListener("input", callback);
       }
-    },
-    getOption: () => 4,
-    setOption: () => {},
-    replaceSelection: value => {
-      editorElement.setRangeText(value);
     }
   };
-
-  editor.setValue("# Welcome to DevFix\n# Paste your code here to begin.");
 }
-  
+
+editor.setValue(
+  "# Welcome to DevFix\n# Paste your code here to begin.\n"
+);
+
 function updateEditorInfo() {
   const count = editor.lineCount();
   lineCount.textContent =
@@ -366,53 +359,52 @@ languageSelect.addEventListener("change", () => {
   editorLanguage.textContent = names[language];
 });
 
-function addIssue(issues, line, title, explanation, suggestion) {
+// Diagnostic helper
+function addIssue(issues, line, title, explanation, suggestion, severity = "error") {
   issues.push({
-    line,
+    line: Math.max(1, line),
     title,
     explanation,
-    suggestion
+    suggestion,
+    severity
   });
 }
 
+// Check brackets, strings and comments.
 function analyzeStructure(code, language) {
   const issues = [];
   const stack = [];
-  const pairs = {
-    ")": "(",
-    "]": "[",
-    "}": "{"
-  };
+  const pairs = { ")": "(", "]": "[", "}": "{" };
 
   let quote = null;
-  let quoteLine = 0;
+  let quoteLine = 1;
   let escaped = false;
-  let inLineComment = false;
-  let inBlockComment = false;
-  let blockCommentLine = 0;
   let line = 1;
+  let lineComment = false;
+  let blockComment = false;
+  let blockLine = 1;
 
-  const hashComments = ["python"];
+  const hashComments = ["python", "ruby"];
   const slashComments = [
     "javascript", "typescript", "java", "c",
     "cpp", "csharp", "go", "rust"
   ];
 
   for (let i = 0; i < code.length; i++) {
-    const char = code[i];
+    const ch = code[i];
     const next = code[i + 1];
 
-    if (char === "\n") {
+    if (ch === "\n") {
       line++;
-      inLineComment = false;
+      lineComment = false;
       continue;
     }
 
-    if (inLineComment) continue;
+    if (lineComment) continue;
 
-    if (inBlockComment) {
-      if (char === "*" && next === "/") {
-        inBlockComment = false;
+    if (blockComment) {
+      if (ch === "*" && next === "/") {
+        blockComment = false;
         i++;
       }
       continue;
@@ -421,78 +413,75 @@ function analyzeStructure(code, language) {
     if (quote) {
       if (escaped) {
         escaped = false;
-      } else if (char === "\\") {
+      } else if (ch === "\\") {
         escaped = true;
-      } else if (char === quote) {
+      } else if (ch === quote) {
         quote = null;
       }
       continue;
     }
 
-    if (hashComments.includes(language) && char === "#") {
-      inLineComment = true;
+    if (hashComments.includes(language) && ch === "#") {
+      lineComment = true;
       continue;
     }
 
-    if (language === "lua" && char === "-" && next === "-") {
-      inLineComment = true;
+    if (language === "lua" && ch === "-" && next === "-") {
+      lineComment = true;
       i++;
       continue;
     }
 
     if (
       slashComments.includes(language) &&
-      char === "/" && next === "/"
+      ch === "/" && next === "/"
     ) {
-      inLineComment = true;
+      lineComment = true;
       i++;
       continue;
     }
 
     if (
       (slashComments.includes(language) || language === "lua") &&
-      char === "/" && next === "*"
+      ch === "/" && next === "*"
     ) {
-      inBlockComment = true;
-      blockCommentLine = line;
+      blockComment = true;
+      blockLine = line;
       i++;
       continue;
     }
 
-    if (char === "'" || char === '"' || char === "`") {
-      quote = char;
+    if (ch === "'" || ch === '"' || ch === "`") {
+      quote = ch;
       quoteLine = line;
       continue;
     }
 
-    if ("([{".includes(char)) {
-      stack.push({ char, line });
+    if ("([{".includes(ch)) {
+      stack.push({ char: ch, line });
       continue;
     }
 
-    if (")] }".replace(" ", "").includes(char)) {
+    if (")]}".includes(ch)) {
       if (!stack.length) {
         addIssue(
-          issues,
-          line,
-          `Unexpected '${char}'`,
-          `A closing '${char}' was found without an opening bracket.`,
-          `Remove the extra '${char}' or add its matching opening bracket.`
+          issues, line,
+          `Unexpected '${ch}'`,
+          "A closing bracket has no matching opening bracket.",
+          `Remove the extra '${ch}' or add its matching opening bracket.`
         );
         continue;
       }
 
       const opening = stack[stack.length - 1];
 
-      if (opening.char !== pairs[char]) {
+      if (opening.char !== pairs[ch]) {
         addIssue(
-          issues,
-          line,
-          `Mismatched '${char}'`,
-          `This closing bracket does not match the opening '${opening.char}' on line ${opening.line}.`,
-          `Check the opening and closing brackets around line ${line}.`
+          issues, line,
+          `Mismatched '${ch}'`,
+          `This bracket does not match the '${opening.char}' opened on line ${opening.line}.`,
+          "Check the opening and closing brackets around this section."
         );
-
         stack.pop();
       } else {
         stack.pop();
@@ -502,18 +491,16 @@ function analyzeStructure(code, language) {
 
   if (quote) {
     addIssue(
-      issues,
-      quoteLine,
+      issues, quoteLine,
       "Unclosed string",
-      "A string was opened but its closing quotation mark was not found.",
+      "A quotation mark was opened but not closed.",
       `Add the missing ${quote} quotation mark.`
     );
   }
 
-  if (inBlockComment) {
+  if (blockComment) {
     addIssue(
-      issues,
-      blockCommentLine,
+      issues, blockLine,
       "Unclosed block comment",
       "A block comment was opened but never closed.",
       "Add the closing */ marker."
@@ -522,16 +509,13 @@ function analyzeStructure(code, language) {
 
   for (const opening of stack) {
     const closing = {
-      "(": ")",
-      "[": "]",
-      "{": "}"
+      "(": ")", "[": "]", "{": "}"
     }[opening.char];
 
     addIssue(
-      issues,
-      opening.line,
+      issues, opening.line,
       `Unclosed '${opening.char}'`,
-      `The opening '${opening.char}' on this line has no matching closing bracket.`,
+      "This opening bracket has no matching closing bracket.",
       `Add the missing '${closing}' bracket.`
     );
   }
@@ -539,11 +523,12 @@ function analyzeStructure(code, language) {
   return issues;
 }
 
-function analyzePythonRules(code) {
+// Python-specific checks.
+function analyzePython(code) {
   const issues = [];
   const lines = code.split("\n");
 
-  const patterns = [
+  const blockPatterns = [
     /^\s*(?:async\s+)?def\b/,
     /^\s*class\b/,
     /^\s*if\b/,
@@ -559,43 +544,176 @@ function analyzePythonRules(code) {
 
   lines.forEach((original, index) => {
     const trimmed = original.trim();
+    const line = index + 1;
 
     if (!trimmed || trimmed.startsWith("#")) return;
 
-    if (!patterns.some(pattern => pattern.test(original))) return;
-
-    if (trimmed.endsWith(":")) return;
-
-    if (trimmed.includes("#")) {
-      // Ignore possible comments when checking the final colon.
+    if (blockPatterns.some(pattern => pattern.test(original))) {
+      if (
+        !trimmed.endsWith(":") &&
+        !trimmed.endsWith("\\")
+      ) {
+        addIssue(
+          issues, line,
+          "Possible missing colon",
+          "Python block statements normally end with a colon.",
+          "Add ':' to the end of the statement."
+        );
+      }
     }
 
-    if (trimmed.endsWith("(") || trimmed.endsWith(",")) return;
+    if (/^\s*(?:print|input|range|len)\s+[^(]/.test(original)) {
+      addIssue(
+        issues, line,
+        "Possible missing parentheses",
+        "This looks like a function call without parentheses.",
+        "Check whether the function should be called using parentheses."
+      );
+    }
 
-    addIssue(
-      issues,
-      index + 1,
-      "Possible missing colon",
-      "This Python statement usually requires a colon at the end.",
-      "Check the statement and add ':' where required."
-    );
+    if (/^\s*(?:if|elif|while)\s+[^=]+=\s*[^=]/.test(original)) {
+      addIssue(
+        issues, line,
+        "Possible assignment in condition",
+        "A single '=' assigns a value instead of comparing two values.",
+        "If you intended a comparison, use '=='.",
+        "warning"
+      );
+    }
+
+    if (/^\s*except\s*:/.test(original)) {
+      addIssue(
+        issues, line,
+        "Bare exception handler",
+        "This catches every exception and can hide unexpected problems.",
+        "Consider catching a specific exception type.",
+        "warning"
+      );
+    }
+
+    if (/^\s*import\s*$/.test(original)) {
+      addIssue(
+        issues, line,
+        "Incomplete import",
+        "The import statement does not name a module.",
+        "Add the module name after import."
+      );
+    }
   });
 
   return issues;
 }
 
+// JavaScript syntax check. This compiles the text but DOES NOT execute it.
+function analyzeJavaScript(code) {
+  const issues = [];
+
+  try {
+    new Function(code);
+  } catch (error) {
+    const message = error.message || "Invalid JavaScript syntax.";
+    const match = message.match(/(?:line|:)\s*(\d+)/i);
+    const line = match ? Number(match[1]) : 1;
+
+    addIssue(
+      issues, line,
+      "JavaScript syntax error",
+      message,
+      "Review the syntax near the reported location. Check parentheses, braces, commas and keywords."
+    );
+  }
+
+  const lines = code.split("\n");
+
+  lines.forEach((original, index) => {
+    const trimmed = original.trim();
+    if (!trimmed || trimmed.startsWith("//")) return;
+
+    if (/\bconsole\.log\s+[^(]/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Possible missing parentheses",
+        "console.log appears to be used without a function call.",
+        "Use console.log(value).",
+        "warning"
+      );
+    }
+
+    if (/\bvar\s+/.test(trimmed)) {
+      addIssue(
+        issues, index + 1,
+        "Use of var",
+        "var has function scope and can cause confusing behavior.",
+        "Consider using let or const where appropriate.",
+        "warning"
+      );
+    }
+  });
+
+  return issues;
+}
+
+// Additional common checks for other languages.
+function analyzeCommon(code, language) {
+  const issues = [];
+  const lines = code.split("\n");
+
+  lines.forEach((original, index) => {
+    const trimmed = original.trim();
+    if (!trimmed) return;
+
+    if (language === "lua" && /^\s*function\b/.test(original)) {
+      if (!/\bfunction\b/.test(trimmed)) return;
+    }
+
+    if (
+      ["java", "c", "cpp", "csharp"].includes(language) &&
+      /\b(?:if|for|while)\s+[^()]*$/.test(trimmed)
+    ) {
+      addIssue(
+        issues, index + 1,
+        "Check condition parentheses",
+        "This control statement may be missing parentheses.",
+        "Check that the condition is enclosed in matching parentheses.",
+        "warning"
+      );
+    }
+
+    if (
+      ["javascript", "typescript", "java", "c", "cpp", "csharp", "go", "rust"].includes(language) &&
+      /\b(?:TODO|FIXME)\b/.test(trimmed)
+    ) {
+      addIssue(
+        issues, index + 1,
+        "Unfinished code marker",
+        "This line contains a TODO or FIXME marker.",
+        "Review whether this unfinished task needs to be completed.",
+        "warning"
+      );
+    }
+  });
+
+  return issues;
+}
+
+// Render diagnostic cards safely.
 function displayResults(issues) {
   results.replaceChildren();
+
+  issues.sort((a, b) => a.line - b.line);
+
+  const errors = issues.filter(issue => issue.severity === "error").length;
+  const warnings = issues.length - errors;
 
   const heading = document.createElement("h3");
   heading.textContent = issues.length
     ? `${issues.length} potential issue${issues.length === 1 ? "" : "s"} found`
-    : "Structural scan passed";
+    : "Analysis passed";
 
   const intro = document.createElement("p");
   intro.textContent = issues.length
-    ? "Review the diagnostics below. Suggestions are recommendations, not automatic changes."
-    : "No obvious structural issues were detected. This does not guarantee that the code is syntactically or logically correct.";
+    ? `${errors} error(s) · ${warnings} warning(s). Review each diagnostic below.`
+    : "No obvious issues were detected by the available checks. This does not guarantee that the code is correct.";
 
   results.append(heading, intro);
 
@@ -607,18 +725,16 @@ function displayResults(issues) {
     return;
   }
 
-  issues.sort((a, b) => a.line - b.line);
-
   issues.forEach((issue, index) => {
     const card = document.createElement("div");
     card.className = "diagnostic";
 
     const title = document.createElement("strong");
-    title.className = "error";
+    title.className = issue.severity === "warning" ? "warning" : "error";
     title.textContent = `${index + 1}. ${issue.title}`;
 
     const location = document.createElement("p");
-    location.textContent = `Line ${issue.line}`;
+    location.textContent = `Line ${issue.line} · ${issue.severity.toUpperCase()}`;
 
     const explanation = document.createElement("p");
     explanation.textContent = issue.explanation;
@@ -631,6 +747,7 @@ function displayResults(issues) {
   });
 }
 
+// Main analysis function.
 function analyzeCode() {
   const code = editor.getValue();
   const language = languageSelect.value;
@@ -643,14 +760,19 @@ function analyzeCode() {
   const issues = analyzeStructure(code, language);
 
   if (language === "python") {
-    issues.push(...analyzePythonRules(code));
+    issues.push(...analyzePython(code));
   }
+
+  if (language === "javascript") {
+    issues.push(...analyzeJavaScript(code));
+  }
+
+  issues.push(...analyzeCommon(code, language));
 
   displayResults(issues);
 }
 
 analyzeButton.addEventListener("click", analyzeCode);
-
-  </script>
+</script>
 </body>
 </html>
